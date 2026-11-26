@@ -81,7 +81,7 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
 
 ## 5. Estado Actual y Reglas de Colaboración para las IAs
 
-- **Última actualización:** 23 nov 2026 — **Fase 1 COMPLETADA** en `notebook.ipynb`: PCA (6 componentes, 95.4 % varianza) + K-Means (`k=6`, Silhouette `0.4909`) vs GMM (Silhouette `0.3844`, ARI `0.6915`); dataset final etiquetado guardado en `data/processed/monza_2026_microsectors.parquet`.
+- **Última actualización:** 26 nov 2026 — **Recibido el enunciado oficial del proyecto ML** (sección 6 completada con fechas, evaluación y estructura de repo exigida). Plan acordado: Fase 2 como núcleo del entregable, Fase 3 (RL) como "siguientes pasos/futuras mejoras" si el calendario no da para hacerla con rigor, y **reestructuración del repo al layout `src/` del enunciado POSPUESTA AL FINAL** (decisión del usuario).
 - **Estado actual del repositorio (`BorjaBG/F1-2026-power-unit-ml`):**
   - **Infraestructura y seguridad:** Kernel Anaconda `base` (Python 3.13.9) con `fastf1` 3.9.2, `matplotlib` 3.10.0 y `python-dotenv`. Credenciales de F1TV Access configuradas en `.env` (ignorado en Git) y documentadas en `.env.example`. `.gitignore` actualizado para excluir `data/`, `.env`, tokens y `.vscode/`.
   - **Circuito banco de pruebas inicial:** **Monza 2026 (Italian Grand Prix, Ronda 13)**.
@@ -89,11 +89,11 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
     - Descargadas y cacheadas las sesiones de **Carrera (`R`)** (889 vueltas limpias de 1054, 21 pilotos) y **Clasificación (`Q`)** (97 vueltas lanzadas limpias de 307 con `pick_quicklaps()`), sumando **986 vueltas limpias**.
     - Validación física inicial sobre la vuelta rápida de `ANT` (624 muestras): suavizado `a_x_smooth`, curva MGU-K FIA 2026 (`mguk_limit_kw`) y detección de _derating_ (> 290 km/h) y _super-clipping_.
     - Segmentación en micro-sectores de **50 m** (`extract_session_microsectors`), limpieza de 329 bordes (`df_clean`: `113 949` tramos) y depuración post-EDA (`df_model`: `113 488` tramos tras filtrar 4 vueltas lentas `> 91 s` en `R`).
-    - Refinamiento físico de indicadores: `real_clipping` (`5 383` tramos: `8.44 %` en `Q` vs `4.34 %` en `R`, *clipping* a fondo en `Q` frente a *Lift and Coast* en `R`) y `real_override` (`13 209` tramos: `4.51 %` en `Q` vs `12.42 %` en `R`, *Override* efectivo en recta `> 290 km/h` a fondo).
+    - Refinamiento físico de indicadores: `real_clipping` (`5 383` tramos: `8.44 %` en `Q` vs `4.34 %` en `R`, _clipping_ a fondo en `Q` frente a _Lift and Coast_ en `R`) y `real_override` (`13 209` tramos: `4.51 %` en `Q` vs `12.42 %` en `R`, _Override_ efectivo en recta `> 290 km/h` a fondo).
     - **Reducción de dimensionalidad (`StandardScaler` + `PCA` sobre 10 variables no redundantes):** Con **6 componentes** se retiene el **95.4 %** de la varianza (`PC1`: recta/derating vs curva `41.2 %`; `PC2`: aceleración vs frenada `23.5 %`; `PC3`: `real_clipping` `9.4 %`; `PC4`: `real_override` `8.7 %`).
     - **Clustering y comparativa (`KMeans` vs `GMM`):** Búsqueda `k = 2..8` (Codo + Silhouette) con máximo claro en **`k = 6`** (`Silhouette = 0.4909` en K-Means frente a `0.3844` en GMM; `ARI = 0.6915`, `99.0 %` de tramos con confianza $\ge 95 \%$ en GMM). Los 6 modos descubiertos corresponden a: `0` Despliegue Pleno `<290` (`41.81 %`), `1` Frenada / Harvest (`9.93 %`), `2` Modo Override en Carrera (`10.28 %`, `96.4 %` en `R`), `3` Recta Derating Estándar (`26.53 %`), `4` Super-clipping Real (`4.74 %`) y `5` Curva Lenta / Chicane (`6.70 %`).
     - **Artefacto generado:** `data/processed/monza_2026_microsectors.parquet` actualizado con las columnas `real_clipping`, `real_override`, `cluster` y `cluster_name`.
-  - **Próximo paso (Fase 2 — Gemelo Digital / Modelo Subrogado):** Definir si se continúa en `notebook.ipynb` o en un segundo notebook (`02_surrogate_model.ipynb`), cargando el `.parquet` etiquetado y validando con `GroupKFold` (por piloto/vuelta) para evitar *data leakage*.
+  - **Próximo paso (Fase 2 — Gemelo Digital / Modelo Subrogado):** Definir si se continúa en `notebook.ipynb` o en un segundo notebook (`02_surrogate_model.ipynb`), cargando el `.parquet` etiquetado y validando con `GroupKFold` (por piloto/vuelta) para evitar _data leakage_. Pendiente de discusión con el usuario: notebook (continuar vs nuevo), agrupación del `GroupKFold` (por vuelta, por piloto, o por piloto+sesión) y target (`sector_time_s` solo vs multi-output con velocidad/marcha de salida). **Nota de diseño clave:** FastF1 no expone el despliegue eléctrico real en kW (no hay canal de batería/potencia eléctrica en telemetría pública), por lo que el "nivel de despliegue" no es observable directamente; los **6 modos del clustering de la Fase 1** son el proxy natural del action space (discreto) para la Fase 3.
 - **Reglas de interacción:**
   1. **Paso a paso y sin editar sin permiso:** Avanzar de forma incremental y validada; **no escribir ni editar archivos de código directamente salvo que el usuario lo pida explícitamente**.
   1. **Buenas prácticas de Data Science:** Evitar siempre el _data leakage_ (usar `Pipeline` y `GroupKFold` cuando haya datos secuenciales/telemetría por vuelta).
@@ -102,13 +102,65 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
 
 ---
 
-## 6. Entregables y Evaluación — PENDIENTE DE ENUNCIADO
+## 6. Entregables y Evaluación — ENUNCIADO OFICIAL (recibido 26 nov 2026)
 
-> **⚠️ Aún no se ha publicado el enunciado/instrucciones oficiales del hito 3.8.** Esta sección se completará cuando lleguen. Hasta entonces, las IAs **no deben asumir** requisitos de formato, estructura de repositorio, pesos de evaluación ni fechas de entrega. Los entregables mencionados en la Fase 3 (lookup table y mapas del circuito) son objetivos técnicos del proyecto, no requisitos oficiales confirmados.
+> **Enunciado del hito 3.8 recibido el 26 nov 2026** (documento `Proyecto_Machine_Learning.ipynb`). Referencia para todas las decisiones de alcance, formato y calendario desde este momento.
 
-- Pendiente: requisitos del repositorio (estructura, README, memoria).
-- Pendiente: criterios de evaluación y pesos.
-- Pendiente: fecha de entrega y formatos de presentación.
+### 6.1 Requisitos del proyecto
+
+- **Tipo:** Proyecto individual de Machine Learning.
+- **Datos:** origen en el proyecto de EDA si es pertinente, o nueva fuente (Kaggle, APIs, web scraping). **Volumen mínimo: 1.000 observaciones.** ✅ Cumplido con creces: 113 488 micro-sectores de telemetría real (FastF1 API) de Monza 2026.
+- **Workflow exigido:** recogida de datos, limpieza, EDA, feature engineering, prueba de varios modelos, evaluación con métrica adecuada, interpretación de modelos con visualizaciones, siguientes pasos.
+
+### 6.2 Fechas
+
+- **Jueves 26 de noviembre de 2026:** presentación del tema a la clase en 1 minuto (datos y variable a predecir ya definidos). ✅ Cubierto: tema (mapas motor F1 2026), datos (113k tramos) y target (`sector_time_s`).
+- **Jueves 10 de diciembre de 2026:** presentaciones finales del proyecto (10-15 minutos, ajustarse al tiempo).
+
+### 6.3 Evaluación y pesos
+
+| Entregable | Peso |
+| --- | --- |
+| **Presentación** (10-15 min) | **40 %** |
+| **Código** | **60 %**, repartido en: |
+| — `.ipynb` de memoria (`src/memoria.ipynb`) | 10 % |
+| — Repositorio GitHub funcional con la estructura del enunciado | 40 % |
+| — README a la altura (portfolio) | 10 % |
+
+- Repositorio privado admisible solo con datos sensibles o consulta previa a profesores (no aplica: el repo es público).
+- **Formato de presentación:** PowerPoint, Prezi o similar; combinable con dashboard (Tableau, Streamlit, Plotly...). **Nada de notebooks ni PDF/HTML.**
+- **Guion de la presentación (storytelling técnico):** ¿qué problema resolvemos y es resoluble con ML? → ¿qué solución aporta el modelo? → ¿qué modelos se han probado? → ¿qué variables tienen mayor impacto? → ¿qué resultados y conclusiones? → ¿qué decisiones/acciones permite? → ¿qué consecuencias de negocio tiene? Consejos: hilo narrativo, traducir el negocio a números, datos concretos para el business case, empatía inicial (afición/background), demo grabada por si falla la conexión, anexo con posibles preguntas.
+
+### 6.4 Estructura de repositorio EXIGIDA (pendiente de implementar, se hará AL FINAL)
+
+```
+src/
+├── data/          # datasets train.csv y test.csv utilizados en el entrenamiento
+├── notebooks/     # notebooks de limpieza, procesado, EDA e iteraciones de ML
+├── utils/         # módulos y funciones auxiliares del proyecto
+├── model/         # modelos entrenados listos para producción; el elegido en model/production/
+└── memoria.ipynb  # notebook limpio que resume los pasos y sirve como memoria
+resources/         # (si aplica) img/ u otros materiales (tableau/, etc.)
+```
+
+- **Decisión del usuario (26 nov 2026):** la reestructuración del repo actual (plano) a este layout se POSPONE AL FINAL del desarrollo, cuando la Fase 2 esté consolidada. Hasta entonces, el trabajo continúa en `notebook.ipynb` y `data/processed/` (ignorado en Git).
+
+### 6.5 Estructura de la memoria (`memoria.ipynb`)
+
+Punto de partida flexible, pero debe responder como mínimo a:
+
+- **I. Introducción:** contexto del problema, justificación de la necesidad, objetivos y alcance.
+- **II. Dataset:** descripción (origen, tamaño, variables) y EDA.
+- **III. Preprocesamiento:** calidad de datos, decisiones, imputaciones y transformaciones.
+- **IV. Modelado:** entrenamiento (supervisado/no supervisado), evaluación e iteraciones, selección e interpretación del modelo final.
+- **V. Predicción y resultados finales:** solución final, impacto en negocio, visualizaciones.
+- **VI. Conclusiones y futuros pasos:** fortalezas/debilidades y mejoras propuestas.
+
+### 6.6 Implicaciones acordadas sobre la arquitectura de 3 fases
+
+- **La Fase 2 (gemelo digital supervisado) es el núcleo del entregable:** el enunciado pide "prueba de varios modelos, evaluación, interpretación", que encaja con la Fase 2 (varios regresores, GroupKFold, análisis de importancia de variables).
+- **La Fase 3 (RL) se presenta como "siguientes pasos / futuras mejoras"** (sección VI de la memoria) si el calendario hasta el 10 dic no da para desarrollarla con rigor. Un RL a medias resta; un gemelo digital sólido suma. Se desarrollará solo si la Fase 2 y los entregables obligatorios (repo, memoria, README, presentación) están cerrados con margen.
+- El split train/test de la Fase 2 deberá materializarse en `src/data/train.csv` y `src/data/test.csv` en la reestructuración final, respetando la agrupación anti-leakage elegida.
 
 ---
 
