@@ -81,7 +81,7 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
 
 ## 5. Estado Actual y Reglas de Colaboración para las IAs
 
-- **Última actualización:** 01 dic 2026 — **Generalización Multi-Circuito *Circuit-Agnostic* COMPLETADA (`part 4.ipynb`):** Auditoría meteorológica (21 rondas, 17 en seco), extracción reanudable de **10 circuitos 100 % en seco** (`235 518` tramos) con geometría universal `(X, Y, Z)` y límites oficiales FIA 2026 por circuito, validación Leave-One-Circuit-Out (`R² = 0.753` global en **Bakú, Silverstone y Mónaco** jamás vistos), generación de *ECU Lookup Tables* 2D con `PPO` en los 3 trazados y validación *zero-shot* en **Losail 2026 (Ronda 22)** (`MAE = 2.201 s/vuelta`, `2.56 %`).
+- **Última actualización:** 04 dic 2026 — Decisiones de alcance: eje principal = modelo multi-circuito (`part 4.ipynb`), Monza como caso de estudio detallado; split train/test oficial por circuitos (7 train / 3 test); añadida sección 8 de referencias cruzadas con F1Strategist. (Estado anterior: 01 dic 2026) — **Generalización Multi-Circuito *Circuit-Agnostic* COMPLETADA (`part 4.ipynb`):** Auditoría meteorológica (21 rondas, 17 en seco), extracción reanudable de **10 circuitos 100 % en seco** (`235 518` tramos) con geometría universal `(X, Y, Z)` y límites oficiales FIA 2026 por circuito, validación Leave-One-Circuit-Out (`R² = 0.753` global en **Bakú, Silverstone y Mónaco** jamás vistos), generación de *ECU Lookup Tables* 2D con `PPO` en los 3 trazados y validación *zero-shot* en **Losail 2026 (Ronda 22)** (`MAE = 2.201 s/vuelta`, `2.56 %`).
 - **Estado actual del repositorio (`BorjaBG/F1-2026-power-unit-ml`):**
   - **Infraestructura y seguridad:** Kernel Anaconda `base` (Python 3.13.9) con `fastf1` 3.9.2, `matplotlib` 3.10.0, `xgboost`, `lightgbm`, `gymnasium`, `stable-baselines3` y `python-dotenv`. Credenciales de F1TV Access configuradas en `.env` (ignorado en Git) y documentadas en `.env.example`. `.gitignore` actualizado para excluir `data/`, `.env`, tokens y `.vscode/`.
   - **Circuito banco de pruebas inicial:** **Monza 2026 (Italian Grand Prix, Ronda 13)**; ampliado posteriormente a **10 circuitos 100 % en seco + Losail (R22)** para generalización universal.
@@ -121,6 +121,11 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
     - **Fase 1 Global sin *leakage* (`fit` solo en 7 Train):** `6 PCs` (`94.8 %` varianza) + `KMeans(k=6)` con `Silhouette = 0.4681` en Train y **`0.4793` en los 3 circuitos Test**.
     - **Fase 2 Universal (`LightGBM` *circuit-agnostic*):** CV *Leave-One-Circuit-Out* (`GroupKFold(7)` por `Round`) con `RMSE = 0.1747 ± 0.0223 s`, `R² = 0.7417`. En **Test (3 circuitos jamás vistos)**: **`R² = 0.7530`**, `RMSE = 0.2099 s`, `MAE = 0.1258 s` (Silverstone `R² = 0.788`, `MAE vuelta = 0.978 s / 1.06 %`; Bakú `R² = 0.837`, `3.68 %`; Mónaco `R² = 0.508`, `2.75 %`). Guardado en `models/lgbm_surrogate_circuit_agnostic.joblib`.
     - **Fase 3 Multi-Circuito (`Circuit2026Env` + `PPO`) y validación *zero-shot* en Losail:** Generadas *ECU Lookup Tables* 2D específicas en Bakú (`-3.51 s/vuelta`), Silverstone (`-2.06 s/vuelta`) y Mónaco (`todo en Ataque`). Validado **en *zero-shot* sobre el GP de Catar 2026 (Losail, Ronda 22, `20 346` tramos)** sin reentrenar: **`MAE = 2.201 s/vuelta` (`2.56 %`)** y mapa `PPO` (`-0.46 s/vuelta`, `8.50 MJ` recuperados).
+  - **Decisiones de alcance (04 dic 2026):**
+    - **Eje narrativo principal = modelo circuit-agnostic** (`part 4.ipynb`); Monza queda como caso de estudio detallado de las Fases 1-3.
+    - **Split oficial para `src/data/train.csv` / `test.csv`: por circuitos** (7 train / 3 test: Bakú R15, Silverstone R9, Mónaco R6 fuera). El split por pilotos de Monza (5 pilotos fuera) queda como validación intermedia documentada en la memoria.
+    - **Comparativa de tiempos (para memoria/presentación):** vuelta óptima PPO 88.890 s vs vuelta rápida real de carrera ANT Lap 53 = 83.504 s (gap ~5.4 s, explicado por aire limpio, sin degradación de neumático ni caída de combustible, acciones discretas de 3 niveles y restricción conservadora SoC_final >= 2.0 MJ). Precisión del gemelo: MAE 0.514 s/vuelta en 5 pilotos no vistos (Monza) y MAE 2.201 s/vuelta (2.56 %) zero-shot en Losail R22.
+    - **Mejoras "más de carrera" propuestas (pendientes de decidir con la IA de VS Code):** stint multi-vuelta con SoC encadenado, masa variable por combustible (ver sección 8, constante de F1Strategist), y gemelo entrenado solo con datos de `R` (experimento: entrenar con todo vs solo-R y comparar RMSE solo sobre vueltas de carrera del test).
   - **Registro de modificaciones e iteraciones de diseño (el "porqué" metodológico):**
     1. **Autenticación y datos 2026 (`notebook.ipynb`):** Se actualizó `fastf1` de `3.8.0` a `3.9.2` con credenciales F1TV Access en `.env` (ignorado en Git) al comprobar que la telemetría de 2026 requiere token de Live Timing.
     2. **Refinamiento de variables físicas (`notebook.ipynb`):** El umbral inicial de *super-clipping* (`a_x <= 0.2`) mezclaba equilibrio aerodinámico de velocidad punta con recarga activa, saliendo más alto en `Q` que en `R`. Se creó `real_clipping` (`a_x < -0.5` con gas `>= 99 %` y `> 290 km/h`) y se separó del *Lift and Coast* de carrera. Análogamente, `override_pct` tenía correlación `~0` porque el tráfico `< 1 s` ocurría igual en curvas lentas (`25.96 %`) que en rectas (`29.93 %`); se refinó a `real_override` (`> 290 km/h` a fondo), logrando que el PCA concentrase mejor la señal (`64.7 %` en PC1+PC2) y `KMeans(k=6)` pasase a `Silhouette = 0.4909`.
@@ -148,7 +153,7 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
 ### 6.1 Requisitos del proyecto
 
 - **Tipo:** Proyecto individual de Machine Learning.
-- **Datos:** origen en el proyecto de EDA si es pertinente, o nueva fuente (Kaggle, APIs, web scraping). **Volumen mínimo: 1.000 observaciones.** ✅ Cumplido con creces: 113 488 micro-sectores de telemetría real (FastF1 API) de Monza 2026.
+- **Datos:** origen en el proyecto de EDA si es pertinente, o nueva fuente (Kaggle, APIs, web scraping). **Volumen mínimo: 1.000 observaciones.** ✅ Cumplido con creces: 235 518 micro-sectores de telemetría real (FastF1 API) sobre 10 circuitos 2026 en seco, más Losail (R22) reservado para validación zero-shot (Monza solo, como caso de estudio: 113 488 tramos).
 - **Workflow exigido:** recogida de datos, limpieza, EDA, feature engineering, prueba de varios modelos, evaluación con métrica adecuada, interpretación de modelos con visualizaciones, siguientes pasos.
 
 ### 6.2 Fechas
@@ -182,7 +187,7 @@ src/
 resources/         # (si aplica) img/ u otros materiales (tableau/, etc.)
 ```
 
-- **Decisión del usuario (26 nov 2026):** la reestructuración del repo actual (plano) a este layout se POSPONE AL FINAL del desarrollo, cuando la Fase 2 esté consolidada. Hasta entonces, el trabajo continúa en `notebook.ipynb` y `data/processed/` (ignorado en Git).
+- **Decisión del usuario (26 nov 2026, actualizada 04 dic):** la reestructuración del repo actual (plano) a este layout se POSPONE AL FINAL, cuando el código esté cerrado (el código se trabaja con la IA de VS Code). Se usará el patrón `src/` + `config.py` + `main.py` ya probado en F1Strategist (sección 8). **Ojo:** hay que des-ignorar explícitamente `src/data/*.csv` en `.gitignore` para que `train.csv`/`test.csv` queden dentro del repo (el enunciado los exige ahí).
 
 ### 6.5 Estructura de la memoria (`memoria.ipynb`)
 
@@ -195,12 +200,11 @@ Punto de partida flexible, pero debe responder como mínimo a:
 - **V. Predicción y resultados finales:** solución final, impacto en negocio, visualizaciones.
 - **VI. Conclusiones y futuros pasos:** fortalezas/debilidades y mejoras propuestas.
 
-### 6.6 Implicaciones acordadas sobre la arquitectura de 3 fases
+### 6.6 Estado de las fases respecto al enunciado (actualizado 04 dic 2026)
 
-- **La Fase 2 (gemelo digital supervisado) es el núcleo del entregable:** el enunciado pide "prueba de varios modelos, evaluación, interpretación", que encaja con la Fase 2 (varios regresores, GroupKFold, análisis de importancia de variables).
-- **La Fase 3 (RL) se presenta como "siguientes pasos / futuras mejoras"** (sección VI de la memoria) si el calendario hasta el 10 dic no da para desarrollarla con rigor. Un RL a medias resta; un gemelo digital sólido suma. Se desarrollará solo si la Fase 2 y los entregables obligatorios (repo, memoria, README, presentación) están cerrados con margen.
-- El split train/test de la Fase 2 deberá materializarse en `src/data/train.csv` y `src/data/test.csv` en la reestructuración final, respetando la agrupación anti-leakage elegida.
-
+- **Fases 1, 2, 3 y 4 COMPLETADAS** (ver sección 5). La Fase 2 (gemelo digital supervisado) sigue siendo el núcleo del modelo final; la Fase 3 (RL/PPO + ECU lookup tables) y la Fase 4 (generalización multi-circuito circuit-agnostic + zero-shot en Losail) ya están desarrolladas con rigor, así que entran en la memoria como parte del modelo, no como futuro.
+- **"Siguientes pasos / futuras mejoras" (sección VI de la memoria):** stint multi-vuelta con SoC encadenado, masa variable por combustible, gemelo race-only, inyección de riesgo SC/VSC, tráfico, y degradación de neumáticos (ver sección 8).
+- El split train/test deberá materializarse en `src/data/train.csv` y `src/data/test.csv` en la reestructuración final, **agrupando por circuito** (3 circuitos test jamás vistos), respetando la lógica anti-leakage.
 ---
 
 ## 7. Glosario
@@ -214,3 +218,20 @@ Punto de partida flexible, pero debe responder como mínimo a:
 - **Derating:** recorte reglamentario de la potencia eléctrica máxima en función de la velocidad (curva de la sección 3).
 - **Super-clipping:** recuperación de energía en recta levantando parcialmente el acelerador, con el MGU-K actuando como generador.
 - **Override:** modo de adelantamiento de 2026 (sustituye al DRS): potencia eléctrica completa mantenida hasta ~337 km/h para el coche que persigue a menos de 1 segundo.
+
+---
+
+## 8. Referencias cruzadas con F1Strategist (04 dic 2026)
+
+- **Repo hermano:** [BorjaBG/F1Strategist](https://github.com/BorjaBG/F1Strategist) (TFM del Curso de Especialización en IA y Big Data, datos 2024): simulador estocástico de estrategias de neumáticos/paradas con ETL (FastF1 + Theil-Sen + IQR para vueltas limpias), motor físico (regresión lineal asfalto→fuerza en N/vuelta), matriz de riesgo empírica P(SC | circuito, ventana de 5 vueltas) y Monte Carlo bifásico (cribado + 200 sims). Validado en 8 GP de 2024 con error < 2 % en carreras limpias.
+- **Ideas transferibles y decisión de alcance:**
+
+| Idea de F1Strategist | ¿Aplicarla aquí? | Notas |
+| --- | --- | --- |
+| Masa variable por combustible (`EMPTY_CAR_WEIGHT = 798 kg`, `MAX_FUEL = 110 kg`, ~0.03 s/kg) | **SÍ, en alcance** | Meter `m(lap) = 798 + fuel_restante` en la física longitudinal de `Circuit2026Env` |
+| Ruido estocástico de evaluación (gaussiano σ = 0.3 s + cola: 3 % error grave, 1 % vuelta rápida) | **SÍ, en alcance** | Evaluar la política PPO con intervalos de confianza en vez de un tiempo puntual |
+| Estructura `src/` + `config.py` + `main.py` CLI | **SÍ, como plantilla** | Es justo el layout que exige el enunciado §6.4 para la reestructuración final |
+| Theil-Sen + mediana móvil + IQR para `is_clean` | Futuro (memoria §VI) | Sustituiría el filtro fijo de vueltas lentas (> 91 s) |
+| Matriz de riesgo P(SC \| circuito, ventana) | Futuro (memoria §VI) | Inyectar SC/VSC en el entorno RL |
+| Monte Carlo bifásico (screen + deep) | Futuro (memoria §VI) | Patrón para evaluar lookup tables con ruido |
+| Degradación de neumáticos / estrategia de paradas | Fuera de alcance | No hay datos de wear en telemetría 2026 pública; problema distinto (gomas, no energía) |
