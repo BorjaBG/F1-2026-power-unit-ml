@@ -1,0 +1,181 @@
+"""Punto de entrada principal de F1-2026-power-unit-ml.
+
+Uso:
+    python -m src.main
+    python -m src.main --round 15
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from stable_baselines3 import PPO
+
+# Permite ejecutar tanto `python -m src.main` como `python src/main.py`
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.config import (  # noqa: E402
+    CIRCUITS_2026,
+    OUTPUT_IMG_DIR,
+    RL_RACE_LAPS,
+    RL_TIMESTEPS,
+    RL_TRAIN_LAPS,
+)
+from src.utils.rl_env import build_multilap_env, eval_policy, stochastic_stint_ci  # noqa: E402
+from src.utils.surrogate import evaluate_piml, load_circuit_dataframe, load_piml_model  # noqa: E402
+
+
+def ask_round_number() -> int:
+    """Muestra los circuitos disponibles y pide un número de ronda por consola."""
+    print("\n=== F1 2026 Power Unit ML — Simulador de Mapa Motor (PPO + PIML) ===")
+    for rnd, (name, role, tier, fia_lim, p_cap) in CIRCUITS_2026.items():
+        print(f"  {rnd:2d} · {name:<26s} [{role:<9s} | {tier:<5s} | {fia_lim:.1f} MJ / {int(p_cap)} kW]")
+    while True:
+        raw = input("\nElige el número de circuito (1-22): ").strip()
+        if raw.isdigit() and int(raw) in CIRCUITS_2026:
+            return int(raw)
+        print("Número no válido. Introduce un entero entre 1 y 22.")
+
+
+def plot_full_lap_validation(df_c: pd.DataFrame, env_1lap, ppo_model, ev_name: str, out_path: Path):
+    """Genera y guarda la comparativa de vuelta completa REAL vs PPO (velocidad pura + P_aparente)."""
+    race_real = df_c[df_c["SessionType"] == "R"].groupby("micro_sector", as_index=False).agg(
+        v_real=("speed_mean", "median"),
+        ax_real=("ax_mean", "median"),
+    )
+    race_real["p_aparente_real_kw"] = (818.0 * (race_real["v_real"] / 3.6) * race_real["ax_real"]) / 1000.0
+
+    obs, _ = env_1lap.reset()
+    done, rows_sim = False, []
+    while not done:
+        t_prev = env_1lap.total_time_s
+        act = int(ppo_model.predict(obs, deterministic=True)[0])
+        obs, _, done, _, info = env_1lap.step(act)
+        t_step = env_1lap.total_time_s - t_prev
+        rows_sim.append(
+            {
+                "micro_sector": info["micro_sector"],
+                "v_ppo": (50.0 / max(t_step, 0.15)) * 3.6,
+                "v_sim": float(env_1lap.speed_kmh),
+                "t_step": t_step,
+                "p_kw_ppo": info["p_kw"],
+            }
+        )
+
+    sim_df = pd.DataFrame(rows_sim).iloc[:-2].copy()
+    sim_df = sim_df[sim_df["t_step"] >= 0.48].reset_index(drop=True)
+    v_ms = sim_df["v_ppo"].to_numpy() / 3.6
+    sim_df["ax_ppo"] = np.diff(v_ms, prepend=v_ms[0]) / np.maximum(sim_df["t_step"].to_numpy(), 0.15)
+    sim_df["p_aparente_ppo_kw"] = (818.0 * v_ms * sim_df["ax_ppo"]) / 1000.0
+
+    full_lap = race_real.merge(sim_df, on="micro_sector", how="inner")
+    corr_p = float(full_lap["p_aparente_real_kw"].corr(full_lap["p_aparente_ppo_kw"]))
+    corr_v = float(full_lap["v_real"].corr(full_lap["v_ppo"]))
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14, 7.5), sharex=True, constrained_layout=True)
+    ax1.plot(full_lap["micro_sector"], full_lap["p_aparente_real_kw"], color="#1f77b4", lw=2, label="P_aparente REAL (kW)")
+    ax1.plot(full_lap["micro_sector"], full_lap["p_aparente_ppo_kw"], color="#2ca02c", lw=1.7, alpha=0.85, label="P_aparente PPO (kW)")
+    ax1.plot(full_lap["micro_sector"], full_lap["p_kw_ppo"], color="#ff7f0e", lw=1.4, ls="--", label="MGU-K PPO (kW)")
+    ax1.axhline(0, color="gray", ls=":", lw=1)
+    ax1.set_ylabel("Potencia (kW)")
+    ax1.set_title(f"{ev_name} — Potencia neta aparente REAL vs PPO (corr={corr_p:.3f})")
+    ax1.legend(loc="lower right", fontsize=9)
+    ax1.grid(alpha=0.25)
+
+    ax2.plot(full_lap["micro_sector"], full_lap["v_real"], color="#d62728", lw=2, label="Velocidad REAL (km/h)")
+    ax2.plot(full_lap["micro_sector"], full_lap["v_ppo"], color="#111111", lw=1.8, ls="--", label="Velocidad PPO pura (50/t_step)")
+    ax2.plot(full_lap["micro_sector"], full_lap["v_sim"], color="#1f77b4", lw=1.2, ls=":", alpha=0.8, label="Velocidad simulador (0.7/0.3)")
+    ax2.axhline(290, color="gray", ls=":", lw=1, label="Umbral derating FIA (290 km/h)")
+    ax2.set_xlabel("Micro-sector (50 m)")
+    ax2.set_ylabel("Velocidad (km/h)")
+    ax2.set_title(f"Perfil de velocidad REAL vs PPO (corr={corr_v:.3f})")
+    ax2.legend(loc="lower right", fontsize=9)
+    ax2.grid(alpha=0.25)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return corr_v, corr_p
+
+
+def run_circuit(round_num: int, timesteps: int = RL_TIMESTEPS, save_plot: bool = True):
+    ev_name, role, tier, fia_lim, p_cap = CIRCUITS_2026[round_num]
+    print(f"\n>>> Circuito seleccionado: R{round_num:02d} — {ev_name} ({role} · {tier} · {fia_lim} MJ / {int(p_cap)} kW)")
+
+    surrogate_piml, model_path = load_piml_model()
+    print(f"Modelo PIML cargado: {model_path}")
+
+    df_raw = load_circuit_dataframe(round_num)
+    df_c, m = evaluate_piml(df_raw, surrogate_piml)
+    print(
+        f"[Gemelo PIML] {m['n_sectors']:,} tramos ({m['n_laps']} vueltas) -> "
+        f"R²={m['r2_sector']:.4f} | RMSE={m['rmse_sector_s']:.4f} s | "
+        f"MAE vuelta={m['mae_lap_s']:.3f} s ({m['lap_err_pct']:.2f} %)"
+    )
+
+    print(f"[RL PPO] Entrenando agente ({timesteps:,} pasos, stints de {RL_TRAIN_LAPS}v)...")
+    env_train = build_multilap_env(
+        df_c, surrogate_piml, max_harvest_mj=fia_lim, max_power_kw=p_cap, n_laps=RL_TRAIN_LAPS, randomize_fuel=True
+    )
+    ppo = PPO(
+        "MlpPolicy",
+        env_train,
+        learning_rate=3e-4,
+        n_steps=512,
+        batch_size=64,
+        gamma=0.99,
+        ent_coef=0.01,
+        seed=42,
+        verbose=0,
+    )
+    ppo.learn(total_timesteps=timesteps)
+
+    env_race = build_multilap_env(
+        df_c, surrogate_piml, max_harvest_mj=fia_lim, max_power_kw=p_cap, n_laps=RL_RACE_LAPS
+    )
+    res_eco = eval_policy(env_race, lambda _: 0)
+    res_bal = eval_policy(env_race, lambda _: 1)
+    res_ppo = eval_policy(env_race, lambda obs: ppo.predict(obs, deterministic=True)[0])
+
+    eco_m, eco_lo, eco_hi = stochastic_stint_ci(res_eco["lap_times"])
+    ppo_m, ppo_lo, ppo_hi = stochastic_stint_ci(res_ppo["lap_times"])
+    gain_lap = (ppo_m - eco_m) / RL_RACE_LAPS
+    acts = np.array(res_ppo["actions"])
+    m0, m1, m2 = (acts == 0).mean() * 100, (acts == 1).mean() * 100, (acts == 2).mean() * 100
+
+    print("\n=== RESULTADO CARRERA 50 VUELTAS (IC 95 %, 200 sims) ===")
+    print(f"  Eco 50v : {eco_m:.1f} s [{eco_lo:.1f}, {eco_hi:.1f}]")
+    print(f"  PPO 50v : {ppo_m:.1f} s [{ppo_lo:.1f}, {ppo_hi:.1f}] -> {ppo_m / RL_RACE_LAPS:.2f} s/vuelta")
+    print(f"  Ganancia: {gain_lap:+.2f} s/vuelta ({ppo_m - eco_m:+.1f} s en 50v)")
+    print(
+        f"  Batería : SoC medio {np.mean(res_ppo['soc_by_lap']):.2f} MJ | "
+        f"V50 {res_ppo['soc_by_lap'][-1]:.2f} MJ | "
+        f"Sin bat. PPO={res_ppo['depleted_steps']} vs Bal={res_bal['depleted_steps']}"
+    )
+    print(f"  Modos   : {m0:.0f}% Ahorro / {m1:.0f}% Equilibrado / {m2:.0f}% Ataque")
+
+    if save_plot:
+        env_1lap = build_multilap_env(df_c, surrogate_piml, max_harvest_mj=fia_lim, max_power_kw=p_cap, n_laps=1)
+        out_img = OUTPUT_IMG_DIR / f"sim_round_{round_num:02d}_lap.png"
+        corr_v, corr_p = plot_full_lap_validation(df_c, env_1lap, ppo, ev_name, out_img)
+        print(f"  Vuelta completa (100 % pura): corr_v={corr_v:.3f} | corr_p={corr_p:.3f} -> {out_img}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Simulador de Mapa Motor F1 2026 (PIML + PPO)")
+    parser.add_argument("--round", type=int, default=None, help="Número de ronda del calendario 2026 (1-22)")
+    parser.add_argument("--timesteps", type=int, default=RL_TIMESTEPS, help="Pasos de entrenamiento PPO")
+    parser.add_argument("--no-plot", action="store_true", help="No guardar la gráfica de vuelta completa")
+    args = parser.parse_args()
+
+    rnd = args.round if args.round in CIRCUITS_2026 else ask_round_number()
+    run_circuit(rnd, timesteps=args.timesteps, save_plot=not args.no_plot)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,268 @@
+"""Entorno Gymnasium multi-vuelta FIA 2026 (`MultiLapCircuit2026Env`) y utilidades RL."""
+
+import warnings
+
+import gymnasium as gym
+from gymnasium import spaces
+import numpy as np
+import pandas as pd
+
+from src.config import (
+    BRAKE_HARVEST_KW,
+    EMPTY_CAR_WEIGHT_KG,
+    FEAT_PIML,
+    FUEL_BURN_LAP_KG,
+    FUEL_START_KG,
+    FUEL_TIME_PENALTY_S_PER_KG,
+    RL_DEPLETED_PENALTY,
+    RL_FINISH_DEFICIT_PENALTY,
+    SOC_INIT_MJ,
+    SOC_MAX_MJ,
+    SOC_TARGET_MJ,
+    SUPER_CLIPPING_KW,
+    SUPER_CLIPPING_SPEED_KMH,
+)
+from src.utils.geometry import mguk_limit_vec
+
+
+def build_multilap_env(
+    df_circuit: pd.DataFrame,
+    piml_model,
+    max_harvest_mj: float = 8.5,
+    max_power_kw: float = 350.0,
+    n_laps: int = 5,
+    fuel_start_kg: float = FUEL_START_KG,
+    fuel_burn_lap: float = FUEL_BURN_LAP_KG,
+    randomize_fuel: bool = False,
+):
+    """Construye el entorno multi-vuelta FIA 2026 con el gemelo PIML 100 % causal."""
+    race_df = df_circuit[df_circuit["SessionType"] == "R"].copy()
+    if len(race_df) < 500:
+        race_df = df_circuit.copy()
+
+    sec_stats = (
+        race_df.groupby("micro_sector", as_index=False)
+        .agg(
+            n=("sector_time_s", "count"),
+            speed_mean=("speed_mean", "median"),
+            gear_mean=("gear_mean", "median"),
+            prev_ax=("prev_ax", "median"),
+            curvature=("curvature", "median"),
+            curvature_ahead=("curvature_ahead", "median"),
+            slope=("slope", "median"),
+            rel_dist=("rel_dist", "median"),
+            throttle_mean=("throttle_mean", "median"),
+            brake_pct=("brake_pct", "median"),
+        )
+        .query("n >= 3")
+        .sort_values("micro_sector")
+        .reset_index(drop=True)
+    )
+
+    n_sec = len(sec_stats)
+    speed_grid = np.arange(50.0, 355.0, 5.0)
+    c_straight_pct = float((sec_stats["curvature"] < 0.002).mean())
+    c_curv_mean = float(sec_stats["curvature"].mean())
+
+    rows = []
+    for _, row in sec_stats.iterrows():
+        for v in speed_grid:
+            rows.append(
+                {
+                    "prev_speed": v,
+                    "prev_gear": row["gear_mean"],
+                    "prev_mguk_limit": float(mguk_limit_vec(v)),
+                    "prev_ax": float(row["prev_ax"]),
+                    "t_kin_prev": 50.0 / max(v / 3.6, 10.0),
+                    "curvature": row["curvature"],
+                    "curvature_ahead": row["curvature_ahead"],
+                    "slope": row["slope"],
+                    "rel_dist": row["rel_dist"],
+                    "throttle_mean": row["throttle_mean"],
+                    "brake_pct": row["brake_pct"],
+                    "LapNumber": 25,
+                    "circuit_straight_pct": c_straight_pct,
+                    "circuit_curv_mean": c_curv_mean,
+                    "SessionType": "R",
+                    "Compound": "MEDIUM",
+                }
+            )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        t_kin_grid = np.array([50.0 / max(v / 3.6, 10.0) for v in speed_grid])
+        preds = t_kin_grid[None, :] + piml_model.predict(pd.DataFrame(rows)[FEAT_PIML]).reshape(
+            n_sec, len(speed_grid)
+        )
+        t_ref = np.array(
+            [float(np.interp(sec_stats.loc[i, "speed_mean"], speed_grid, preds[i])) for i in range(n_sec)]
+        )
+
+    class MultiLapCircuit2026Env(gym.Env):
+        def __init__(self):
+            super().__init__()
+            self.n_sectors = n_sec
+            self.n_laps = n_laps
+            self.empty_weight_kg = EMPTY_CAR_WEIGHT_KG
+            self.fuel_start_kg = fuel_start_kg
+            self.fuel_burn_lap = fuel_burn_lap
+            self.randomize_fuel = randomize_fuel
+            self.soc_max_mj = SOC_MAX_MJ
+            self.soc_init_mj = SOC_INIT_MJ
+            self.soc_target_mj = SOC_TARGET_MJ
+            self.max_harvest_lap_mj = max_harvest_mj
+            self.max_power_kw = max_power_kw
+            self.micro_sectors = sec_stats["micro_sector"].to_numpy(dtype=int)
+            self.action_space = spaces.Discrete(3)
+            self.observation_space = spaces.Box(low=-1.0, high=2.0, shape=(9,), dtype=np.float32)
+
+        def _get_obs(self):
+            i = min(self.sector, self.n_sectors - 1)
+            return np.array(
+                [
+                    float(sec_stats.loc[i, "rel_dist"]),
+                    self.speed_kmh / 350.0,
+                    self.soc_mj / self.soc_max_mj,
+                    self.harvested_mj / self.max_harvest_lap_mj,
+                    float(sec_stats.loc[i, "curvature"]) * 20.0,
+                    float(sec_stats.loc[i, "curvature_ahead"]) * 20.0,
+                    float(sec_stats.loc[i, "throttle_mean"]) / 100.0,
+                    1.0 if sec_stats.loc[i, "brake_pct"] > 0.25 else 0.0,
+                    self.fuel_kg / 110.0,
+                ],
+                dtype=np.float32,
+            )
+
+        def reset(self, seed=None, options=None):
+            super().reset(seed=seed)
+            self.sector = 0
+            self.lap = 0
+            self.soc_mj = self.soc_init_mj
+            self.harvested_mj = 0.0
+            self.fuel_kg = (
+                float(self.np_random.uniform(10.0, 100.0)) if self.randomize_fuel else self.fuel_start_kg
+            )
+            self.speed_kmh = float(sec_stats.loc[0, "speed_mean"])
+            self.total_time_s = 0.0
+            self.curr_lap_time = 0.0
+            self.depleted_steps = 0
+            self.lap_times = []
+            self.soc_by_lap = []
+            return self._get_obs(), {}
+
+        def step(self, action):
+            sector_now = self.sector
+            row = sec_stats.loc[self.sector]
+            fuel_delta_t = ((self.fuel_kg - 50.0) * FUEL_TIME_PENALTY_S_PER_KG) / self.n_sectors
+            t_base = max(0.12, float(np.interp(self.speed_kmh, speed_grid, preds[self.sector])) + fuel_delta_t)
+            v_ms = max(self.speed_kmh / 3.6, 12.0)
+            p_max_kw = min(float(mguk_limit_vec(self.speed_kmh)), self.max_power_kw)
+            car_mass = self.empty_weight_kg + self.fuel_kg
+            is_braking = row["brake_pct"] > 0.25
+            is_full_gas = row["throttle_mean"] >= 70.0
+            ref_deploy_kw = 0.50 * p_max_kw if is_full_gas else 0.0
+            depleted = False
+
+            if is_braking:
+                p_kw = BRAKE_HARVEST_KW
+            elif not is_full_gas:
+                p_kw = 0.15 * p_max_kw if action == 2 else 0.0
+            else:
+                if action == 0:
+                    p_kw = SUPER_CLIPPING_KW if self.speed_kmh > SUPER_CLIPPING_SPEED_KMH else 0.0
+                elif action == 1:
+                    p_kw = 0.50 * p_max_kw
+                else:
+                    p_kw = p_max_kw
+
+            energy_mj = (p_kw * t_base) / 1000.0
+            if energy_mj > 0:
+                if self.soc_mj < energy_mj:
+                    p_kw = (self.soc_mj * 1000.0) / max(t_base, 0.1)
+                    self.soc_mj = 0.0
+                    depleted = True
+                    self.depleted_steps += 1
+                else:
+                    self.soc_mj -= energy_mj
+            else:
+                allowed = max(
+                    0.0,
+                    min(-energy_mj, self.max_harvest_lap_mj - self.harvested_mj, self.soc_max_mj - self.soc_mj),
+                )
+                self.soc_mj += allowed
+                self.harvested_mj += allowed
+                p_kw = -(allowed * 1000.0) / max(t_base, 0.1)
+
+            delta_a = 0.0 if is_braking else ((p_kw - ref_deploy_kw) * 1000.0) / (car_mass * v_ms)
+            t_step = t_base * (v_ms / np.clip(v_ms + 0.5 * delta_a * t_base, 12.0, 100.0))
+            self.total_time_s += t_step
+            self.curr_lap_time += t_step
+            self.speed_kmh = 0.7 * float(row["speed_mean"]) + 0.3 * np.clip(
+                (50.0 / max(t_step, 0.15)) * 3.6, 45.0, 355.0
+            )
+            reward = ((t_ref[self.sector] + fuel_delta_t) - t_step) * 10.0 - (
+                RL_DEPLETED_PENALTY if depleted else 0.0
+            )
+            self.sector += 1
+            terminated = False
+            if self.sector >= self.n_sectors:
+                self.lap_times.append(self.curr_lap_time)
+                self.soc_by_lap.append(self.soc_mj)
+                self.curr_lap_time = 0.0
+                self.sector = 0
+                self.harvested_mj = 0.0
+                self.lap += 1
+                self.fuel_kg = max(0.0, self.fuel_kg - self.fuel_burn_lap)
+                if self.soc_mj < self.soc_target_mj:
+                    reward -= RL_FINISH_DEFICIT_PENALTY * (self.soc_target_mj - self.soc_mj)
+                if self.lap >= self.n_laps:
+                    terminated = True
+
+            return (
+                self._get_obs(),
+                float(reward),
+                terminated,
+                False,
+                {
+                    "total_time_s": self.total_time_s,
+                    "soc_mj": self.soc_mj,
+                    "lap_times": list(self.lap_times),
+                    "soc_by_lap": list(self.soc_by_lap),
+                    "p_kw": float(p_kw),
+                    "sector_idx": sector_now,
+                    "micro_sector": int(self.micro_sectors[sector_now]),
+                },
+            )
+
+    return MultiLapCircuit2026Env()
+
+
+def stochastic_stint_ci(lap_times, n_sims: int = 200, seed: int = 42) -> tuple[float, float, float]:
+    """Ruido estocástico estilo F1Strategist: N(0, 0.3s) + 3 % error (+1.5s) + 1 % vuelta rápida (-0.5s)."""
+    rng = np.random.default_rng(seed)
+    base = np.asarray(lap_times, dtype=float)
+    sims = []
+    for _ in range(n_sims):
+        u = rng.random(len(base))
+        extra = np.where(u < 0.03, 1.5, np.where(u > 0.99, -0.5, 0.0))
+        sims.append(float((base + rng.normal(0.0, 0.3, len(base)) + extra).sum()))
+    return float(np.mean(sims)), float(np.percentile(sims, 2.5)), float(np.percentile(sims, 97.5))
+
+
+def eval_policy(env, policy_fn) -> dict:
+    """Evalúa una política (determinista o PPO) sobre todo el episodio del entorno."""
+    obs, _ = env.reset()
+    done = False
+    actions = []
+    info = {}
+    while not done:
+        act = int(policy_fn(obs))
+        actions.append(act)
+        obs, _, done, _, info = env.step(act)
+    return {
+        "total_time_s": info["total_time_s"],
+        "lap_times": info["lap_times"],
+        "soc_by_lap": info["soc_by_lap"],
+        "depleted_steps": env.depleted_steps,
+        "actions": actions,
+    }
