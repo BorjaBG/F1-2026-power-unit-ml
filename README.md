@@ -1,2 +1,147 @@
-# F1-2026-power-unit-ml
-Machine Learning project for analyzing and optimizing Formula 1 2026 Power Unit energy deployment maps.
+# F1 2026 Power Unit ML — Optimización de Mapas Motor (*Circuit-Agnostic*)
+
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![LightGBM](https://img.shields.io/badge/LightGBM-PIML_Causal-2ECC71)
+![RL](https://img.shields.io/badge/RL-PPO_Stable--Baselines3-FF6F00)
+![FastF1](https://img.shields.io/badge/Data-FastF1_2026_Telemetry-E10600)
+
+Sistema *end-to-end* de Machine Learning y Aprendizaje por Refuerzo para analizar, modelar y optimizar la **gestión energética de las Unidades de Potencia de Fórmula 1 bajo el reglamento técnico FIA 2026** sobre los **22 Grandes Premios del calendario**.
+
+> **Autor:** Borja (`BorjaBG`) · Proyecto Individual de Machine Learning (Bootcamp Data Science).
+
+---
+
+## Problema y Contexto FIA 2026
+
+En la F1 de 2026 desaparece el **MGU-H** y la potencia se reparte de forma casi equilibrada entre el motor térmico (**ICE ~400 kW**) y el motor eléctrico (**MGU-K hasta 350 kW**), con una batería útil de **4.0 MJ**, límites de recuperación por circuito (**8.5 MJ / 7.0 MJ** por vuelta, topes urbanos de **250 kW** *Rev1*), peso mínimo de **768 kg + combustible** y una curva estricta de recorte eléctrico (*derating*) a partir de **290 km/h** (extendida hasta **337–355 km/h** en modo *Override*).
+
+El objetivo es construir un **pipeline *circuit-agnostic*** capaz de:
+1. **Descubrir** sin etiquetas los modos físicos de operación de la PU a partir de telemetría real (`FastF1`).
+2. **Predecir** el tiempo de cada micro-sector de `50 m` en circuitos jamás vistos mediante un **Gemelo Digital *Physics-Informed* (PIML) 100 % causal**.
+3. **Optimizar** la estrategia de despliegue y regeneración eléctrica en una **carrera completa de 50 vueltas** con **PPO**, generando **ECU Lookup Tables 2D** y **mapas de calor de potencia (`kW`) sobre el trazado `(X, Y)`**.
+
+---
+
+## Arquitectura del Sistema (3 Fases)
+
+```
+Telemetría FastF1 2026 (22 GP · 520,715 micro-sectores de 50 m · geometría X, Y, Z)
+        │
+        ├──► Fase 1 · No Supervisado (PCA 6 PCs + KMeans k=6)
+        │    Descubrimiento de los 6 regímenes físicos de la PU (Silhouette Test = 0.4793)
+        │
+        ├──► Fase 2 · Gemelo Digital PIML 100 % Causal (LightGBM + Forma A)
+        │    Predice residuo físico (t_sector − 50/v_prev) sin variables endógenas
+        │    MAE vuelta media en 22 GP = 0.99 % · Losail R22 zero-shot = 1.99 %
+        │
+        └──► Fase 3 · Optimización RL (MultiLapCircuit2026Env 50v + PPO)
+             Reglas FIA 2026 completas + masa variable + brake-by-wire + IC 95 % (200 sims)
+             Entregables: ECU Lookup Tables 2D + Mapas de calor kW sobre (X, Y)
+```
+
+---
+
+## Resultados Clave (Validación en los 22 GP de 2026)
+
+El modelo se entrena **únicamente con 7 circuitos en seco** (`Monza, Spa, Barcelona, Suzuka, Canadá, Hungría, Singapur` — `173,533` tramos) y se evalúa en **3 circuitos Test jamás vistos** (`Bakú, Silverstone, Mónaco` — `61,985` tramos), en **Losail R22 (*zero-shot*)** y en el resto de los **22 GP del calendario**.
+
+### Resumen Global (Run v2 — PIML 100 % causal + Forma A + `0.35 / 7.0`)
+
+| Métrica | Resultado | Detalle |
+| --- | :---: | --- |
+| **Clustering Fase 1 (`PCA + KMeans k=6`)** | `Silhouette 0.4793` | `94.8 %` varianza en 6 PCs · fit solo en 7 Train (`0.4681`) |
+| **Gemelo PIML Causal (3 circuitos Test)** | `R² = 0.7837` | Ablación anti-*leakage*: `0.7837` causal vs `0.7839` con endógenas |
+| **MAE de vuelta completa (22 GP)** | **`0.99 %`** | Bakú `1.74 %` · Silverstone `0.77 %` · Mónaco `1.92 %` · Losail *zero-shot* `1.99 %` |
+| **Correlación vuelta entera pura (`50/t_step`)** | **`corr_v = 0.973`** | **`corr_p = 0.870`** en potencia neta aparente ($m \cdot v \cdot a_x$) sobre 22 GP |
+| **Ganancia PPO vs *Eco* (50 vueltas)** | **`-3.90 s/vuelta`** | Mejora en **22/22 circuitos** (~`-195 s` en carrera) |
+| **Sostenibilidad de batería (`0` tramos secos)** | **`20 / 22 GP`** | Solo Silverstone (`22`) y Losail (`26`) vs `>1,300` en *Equilibrado* |
+
+![Resumen global 22 GP — Run v2](resources/img/overview_v2.png)
+
+### Destacados por Circuito (Validación vs `LapTime` oficial de carrera)
+
+| Circuito (Rol) | MAE vuelta PIML | PPO medio (50v) | Desv. vs Real med. | `corr_v` (pura) | `corr_p` (pura) | Sin bat. PPO |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Bakú — R15** (*Test no visto*) | `1.74 %` | `103.91 s` | `-4.48 %` (`-1.27 %` vs p10) | `0.989` | `0.881` | `0` |
+| **Silverstone — R09** (*Test no visto*) | `0.77 %` | `95.60 s` | `+0.33 %` | `0.981` | `0.909` | `22` |
+| **Mónaco — R06** (*Test no visto · 250 kW*) | `1.92 %` | `76.04 s` | `-4.78 %` (`-1.14 %` vs p10) | `0.977` | `0.869` | `0` |
+| **Monza — R13** (*Train · 7.0 MJ*) | `0.55 %` | `86.73 s` | **`+0.22 %`** | `0.988` | `0.912` | `0` |
+| **Spa — R10** (*Train*) | `0.44 %` | `111.44 s` | **`-0.20 %`** | `0.992` | `0.919` | `0` |
+| **Las Vegas — R21** (*Nuevo*) | `0.64 %` | `98.43 s` | **`+0.11 %`** | `0.985` | `0.758` | `0` |
+| **Losail — R22** (*Zero-shot*) | `1.92 %` | `90.67 s` | `+1.95 %` | `0.977` | `0.917` | `26` |
+
+---
+
+## Visualizaciones de Ingeniería
+
+### 1. Entregable por Circuito: ECU Lookup Table 2D, SoC (50 vueltas) y Mapa de Calor `(X, Y)` — Bakú (Test no visto)
+![Bakú 3 paneles](resources/img/round_15_panels_v2.png)
+
+### 2. Validación de Vuelta Completa: Potencia Neta Aparente ($m \cdot v \cdot a_x$) y Perfil de Velocidad REAL vs PPO
+**Bakú (Test jamás visto — `corr_v = 0.989`, `corr_p = 0.881`):**
+![Bakú vuelta entera real vs PPO](resources/img/round_15_lap_v2.png)
+
+**Monza (`+0.22 %` vs mediana real — `corr_v = 0.988`, `corr_p = 0.912`):**
+![Monza vuelta entera real vs PPO](resources/img/round_13_lap_v2.png)
+
+---
+
+## Estructura del Repositorio
+
+```text
+F1-2026-power-unit-ml/
+├── src/
+│   ├── data/
+│   │   ├── train.csv                 # 7 circuitos Train (173,533 micro-sectores)
+│   │   └── test.csv                  # 3 circuitos Test jamás vistos (61,985 micro-sectores)
+│   ├── model/
+│   │   ├── production/
+│   │   │   ├── lgbm_surrogate_piml.joblib    # Modelo oficial PIML 100 % causal
+│   │   │   └── cluster_pipeline_mc.joblib    # Pipeline oficial Fase 1 (PCA + KMeans)
+│   │   └── ...                               # Modelos de iteraciones previas
+│   ├── notebooks/
+│   │   ├── final.ipynb               # Pipeline completo Multi-Circuito (Fases 1, 2 y 3)
+│   │   └── predict_circuit.ipynb     # Simulador interactivo para cualquiera de los 22 GP
+│   ├── utils/
+│   │   ├── geometry.py               # Curva FIA derating, geometría (X,Y,Z) y Forma A
+│   │   ├── surrogate.py              # Carga y evaluación del gemelo digital PIML
+│   │   └── rl_env.py                 # Entorno MultiLapCircuit2026Env (Gymnasium) + CI 95 %
+│   ├── config.py                     # Catálogo 22 GP, constantes FIA 2026 y rutas
+│   ├── main.py                       # Script ejecutable por consola (selección de circuito)
+│   └── memoria.ipynb                 # Memoria técnica del proyecto (6 secciones)
+├── resources/
+│   └── img/                          # Figuras de alta resolución para README y presentación
+├── requirements.txt
+├── .env.example
+└── README.md
+```
+
+---
+
+## Instalación y Uso
+
+### 1. Instalar dependencias
+```bash
+pip install -r requirements.txt
+```
+
+### 2. Ejecutar la simulación desde consola
+El script muestra los 22 circuitos de 2026, solicita el número de ronda por consola (`1-22`), evalúa el gemelo PIML, entrena PPO (50 vueltas) y guarda la gráfica de vuelta completa en `resources/img/`:
+```bash
+python -m src.main
+```
+También puede lanzarse directamente sobre una ronda concreta:
+```bash
+python -m src.main --round 15
+```
+
+### 3. Notebooks interactivos
+* **`src/notebooks/final.ipynb`**: entrenamiento completo, EDA, clustering 3D interactivo (Plotly), ablación anti-*leakage*, validación *zero-shot* en Losail y mapas `(X, Y)`.
+* **`src/notebooks/predict_circuit.ipynb`**: selector de cualquiera de los 22 GP, comparativa de Tráfico 30 % + Modo *Override* y validación de vuelta completa real vs PPO.
+
+---
+
+## Limitaciones Honestas y Futuros Pasos
+
+* **Limitaciones actuales:** aire limpio sin degradación térmica de neumáticos; espacio de acciones discretizado en 3 niveles (`0` Ahorro/*Super-clipping*, `1` 50 %, `2` 100 %); amortiguación `0.7 / 0.3` de la velocidad de entrada entre micro-sectores para garantizar estabilidad en 50 vueltas; y R11 Hungría como único outlier (`-10.69 %`) por irregularidades de tráfico/telemetría en carrera.
+* **Futuros pasos:** control continuo de potencia (`[-350, +350] kW`) mediante **SAC / TD3**; inyección estocástica de **Safety Car / VSC** y tráfico real (matriz de riesgo por circuito); y filtrado adaptativo de vueltas limpias con regresión **Theil-Sen + IQR**.
