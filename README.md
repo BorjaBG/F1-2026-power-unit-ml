@@ -4,10 +4,12 @@
 ![LightGBM](https://img.shields.io/badge/LightGBM-PIML_Causal-2ECC71)
 ![RL](https://img.shields.io/badge/RL-PPO_Stable--Baselines3-FF6F00)
 ![FastF1](https://img.shields.io/badge/Data-FastF1_2026_Telemetry-E10600)
+[![Presentación](https://img.shields.io/badge/Presentaci%C3%B3n-GitHub_Pages-0A0D12?logo=githubpages&logoColor=white)](https://borjabg.github.io/F1-2026-power-unit-ml/)
 
 Sistema *end-to-end* de Machine Learning y Aprendizaje por Refuerzo para analizar, modelar y optimizar la **gestión energética de las Unidades de Potencia de Fórmula 1 bajo el reglamento técnico FIA 2026** sobre los **22 Grandes Premios del calendario**.
 
-> **Autor:** Borja (`BorjaBG`) · Proyecto Individual de Machine Learning (Bootcamp Data Science).
+> **Autor:** Borja (`BorjaBG`) · Proyecto Individual de Machine Learning (Bootcamp Data Science).  
+> **Presentación interactiva:** [Ver presentación en GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)
 
 ---
 
