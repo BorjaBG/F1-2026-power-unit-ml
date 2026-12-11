@@ -1,0 +1,1250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>F1 2026 Power Unit ML — Optimización de Mapas Motor</title>
+  <style>
+    :root {
+      --bg-dark: #0b0f17;
+      --bg-panel: #121826;
+      --bg-card: #161e2e;
+      --border: rgba(255, 255, 255, 0.08);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --f1-red: #e10600;
+      --ers-green: #00e676;
+      --tele-cyan: #38bdf8;
+      --warn-amber: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      background-image:
+        radial-gradient(circle at 15% 20%, rgba(225, 6, 0, 0.08), transparent 38%),
+        radial-gradient(circle at 85% 80%, rgba(0, 230, 118, 0.07), transparent 40%),
+        linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+      color: var(--text-main);
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      user-select: none;
+    }
+
+    /* Top Pit-Wall HUD */
+    .hud-top {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      background: rgba(11, 15, 23, 0.88);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      z-index: 100;
+    }
+
+    .hud-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      font-size: 0.9rem;
+    }
+
+    .f1-pill {
+      background: var(--f1-red);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-style: italic;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+    }
+
+    .hud-center {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .lap-counter {
+      display: flex;
+      align-items: center;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 0.85rem;
+    }
+
+    .lap-counter .lbl {
+      background: var(--f1-red);
+      color: #fff;
+      padding: 4px 10px;
+      font-weight: 700;
+    }
+
+    .lap-counter .val {
+      padding: 4px 12px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .ers-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: "Consolas", monospace;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--ers-green);
+      background: var(--bg-panel);
+      padding: 5px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .ers-bar {
+      position: relative;
+      width: 130px;
+      height: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1.5px solid rgba(0, 230, 118, 0.5);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .ers-fill {
+      height: 100%;
+      width: 8%;
+      background: linear-gradient(90deg, var(--ers-green), var(--tele-cyan));
+      transition: width 0.35s ease;
+    }
+
+    .hud-clock {
+      font-family: "Consolas", monospace;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      background: var(--bg-panel);
+      padding: 5px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .hud-clock span { color: var(--text-main); font-weight: 700; margin-left: 6px; }
+
+    /* Slides container */
+    .deck {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      padding-top: 56px;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 56px 0 0 0;
+      padding: 34px 56px 66px 56px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      opacity: 0;
+      transform: translateX(28px);
+      pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    .slide.active {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: auto;
+    }
+
+    /* Typography */
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--ers-green);
+      margin-bottom: 10px;
+    }
+
+    .badge {
+      font-size: 0.72rem;
+      padding: 3px 9px;
+      border-radius: 4px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .badge-red { background: rgba(225, 6, 0, 0.2); color: #ff6b66; border: 1px solid rgba(225, 6, 0, 0.45); }
+    .badge-green { background: rgba(0, 230, 118, 0.16); color: var(--ers-green); border: 1px solid rgba(0, 230, 118, 0.4); }
+    .badge-cyan { background: rgba(56, 189, 248, 0.16); color: var(--tele-cyan); border: 1px solid rgba(56, 189, 248, 0.4); }
+    .badge-amber { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+
+    h1 {
+      font-size: clamp(2.2rem, 4.2vw, 3.5rem);
+      font-weight: 900;
+      line-height: 1.08;
+      letter-spacing: -0.02em;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      font-size: clamp(1.6rem, 2.6vw, 2.3rem);
+      font-weight: 800;
+      line-height: 1.15;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: 1.3rem;
+      color: var(--text-muted);
+      max-width: 960px;
+      line-height: 1.45;
+      margin-bottom: 22px;
+    }
+
+    /* Layouts */
+    .hero-center {
+      align-items: center;
+      text-align: center;
+    }
+
+    .hero-accent {
+      width: 72px;
+      height: 4px;
+      background: linear-gradient(90deg, var(--f1-red), var(--ers-green));
+      border-radius: 99px;
+      margin-bottom: 22px;
+    }
+
+    .hero-meta {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-top: 26px;
+    }
+
+    .pill-info {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 10px 20px;
+      border-radius: 999px;
+      font-size: 1.15rem;
+      color: var(--text-muted);
+    }
+    .pill-info strong { color: var(--text-main); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+      width: 100%;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      width: 100%;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      width: 100%;
+    }
+
+    .split-wide {
+      display: grid;
+      grid-template-columns: 1.75fr 0.9fr;
+      gap: 22px;
+      align-items: center;
+      width: 100%;
+    }
+
+    /* Cards — estilo limpio sin barra lateral de color */
+    .card {
+      background: rgba(22, 30, 46, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 10px;
+      padding: 22px 26px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-red, .card-green, .card-cyan, .card-amber {
+      border-left: 1px solid rgba(255, 255, 255, 0.11);
+    }
+    .card-red::before, .card-green::before, .card-cyan::before, .card-amber::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 22px;
+      width: 36px;
+      height: 3px;
+      border-radius: 0 0 3px 3px;
+    }
+    .card-red::before { background: var(--f1-red); }
+    .card-green::before { background: var(--ers-green); }
+    .card-cyan::before { background: var(--tele-cyan); }
+    .card-amber::before { background: var(--warn-amber); }
+
+    .kpi-num {
+      font-size: clamp(1.9rem, 2.8vw, 2.5rem);
+      font-weight: 900;
+      font-family: "Consolas", monospace;
+      margin-bottom: 6px;
+    }
+    .kpi-red { color: #ff554d; }
+    .kpi-green { color: var(--ers-green); }
+    .kpi-cyan { color: var(--tele-cyan); }
+    .kpi-amber { color: #fbbf24; }
+
+    .card h3 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+      color: var(--text-main);
+    }
+
+    .card p, .card li {
+      font-size: 1.25rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .card ul {
+      padding-left: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .card strong { color: var(--text-main); }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .callout {
+      margin-top: 18px;
+      padding: 16px 20px;
+      border-radius: 10px;
+      background: rgba(225, 6, 0, 0.1);
+      border: 1px solid rgba(225, 6, 0, 0.35);
+      color: var(--text-main);
+      font-size: 0.96rem;
+      line-height: 1.5;
+    }
+
+    /* Image Frame */
+    .img-frame {
+      background: var(--bg-panel);
+      border-radius: 12px;
+      padding: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .img-frame img {
+      width: 100%;
+      max-height: 60vh;
+      object-fit: contain;
+      border-radius: 6px;
+      cursor: zoom-in;
+      transition: transform 0.2s ease;
+    }
+
+    /* Lightbox Zoom Modal */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 14, 0.94);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 28px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 95vw;
+      max-height: 90vh;
+      object-fit: contain;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+    .lightbox-close {
+      position: fixed;
+      top: 20px; right: 28px;
+      background: var(--bg-panel);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+
+    .img-caption {
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px 12px;
+      background: var(--bg-panel);
+      color: var(--text-muted);
+      font-size: 1.15rem;
+      border-radius: 6px;
+      text-align: center;
+    }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 1.2rem;
+      background: var(--bg-card);
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    th, td {
+      padding: 12px 15px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--tele-cyan);
+      font-weight: 700;
+      font-size: 1.05rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    td { color: var(--text-muted); }
+    tr.highlight td {
+      background: rgba(0, 230, 118, 0.08);
+      color: var(--text-main);
+      font-weight: 700;
+    }
+
+    .phase-tag {
+      font-family: "Consolas", monospace;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--tele-cyan);
+      margin-bottom: 6px;
+    }
+
+    /* Bottom Controls */
+    .controls {
+      position: fixed;
+      bottom: 16px;
+      right: 24px;
+      display: flex;
+      gap: 8px;
+      z-index: 100;
+    }
+
+    .controls button {
+      background: var(--bg-panel);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 1rem;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .controls button:hover {
+      background: var(--f1-red);
+      border-color: var(--f1-red);
+    }
+
+    .footer-hint {
+      position: fixed;
+      bottom: 22px;
+      left: 28px;
+      font-size: 0.76rem;
+      color: rgba(148, 163, 184, 0.55);
+      font-family: "Consolas", monospace;
+    }
+
+    /* Animaciones SVG Unidad de Potencia F1 2026 — Silueta real + modos Aceleración / Frenada */
+    @keyframes puFlowFwd {
+      from { stroke-dashoffset: 28; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes puFlowRev {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: 28; }
+    }
+    @keyframes puSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes pistonTop {
+      0%, 100% { transform: translateY(-4px); }
+      50% { transform: translateY(5px); }
+    }
+    @keyframes pistonBot {
+      0%, 100% { transform: translateY(4px); }
+      50% { transform: translateY(-5px); }
+    }
+    @keyframes sparkFire {
+      0%, 12% { opacity: 1; }
+      25%, 100% { opacity: 0.06; }
+    }
+    @keyframes tireRoll {
+      from { stroke-dashoffset: 0; }
+      to { stroke-dashoffset: 18; }
+    }
+
+    .pu-svg .flow-ice { stroke-dasharray: 8 6; animation: puFlowFwd 0.55s linear infinite; transition: opacity 0.35s; }
+    .pu-svg .flow-elec { stroke-dasharray: 8 6; stroke: #00e676; animation: puFlowFwd 0.5s linear infinite; transition: stroke 0.35s; }
+    .pu-svg .flow-axle { stroke-dasharray: 8 6; stroke: #00e676; animation: puFlowFwd 0.45s linear infinite; transition: stroke 0.35s; }
+    .pu-svg .pu-spin { transform-box: fill-box; transform-origin: center; animation: puSpin 0.85s linear infinite; }
+    .pu-svg .pu-spin-fast { transform-box: fill-box; transform-origin: center; animation: puSpin 0.55s linear infinite; }
+    .pu-svg .tire-tread { stroke-dasharray: 5 5; animation: tireRoll 0.28s linear infinite; }
+    .pu-svg .brake-disc { opacity: 0.15; transition: opacity 0.35s; }
+    .pu-svg .es-fill-bar { transition: width 5.5s linear, fill 0.35s; }
+
+    /* Orden de encendido V6 real (1-4-2-5-3-6, desfase 120°) */
+    .pu-svg .p-top-1 { animation: pistonTop 0.72s ease-in-out 0.00s infinite; }
+    .pu-svg .p-bot-1 { animation: pistonBot 0.72s ease-in-out 0.12s infinite; }
+    .pu-svg .p-top-2 { animation: pistonTop 0.72s ease-in-out 0.24s infinite; }
+    .pu-svg .p-bot-2 { animation: pistonBot 0.72s ease-in-out 0.36s infinite; }
+    .pu-svg .p-top-3 { animation: pistonTop 0.72s ease-in-out 0.48s infinite; }
+    .pu-svg .p-bot-3 { animation: pistonBot 0.72s ease-in-out 0.60s infinite; }
+
+    .pu-svg .sp-1 { animation: sparkFire 0.72s linear 0.00s infinite; }
+    .pu-svg .sp-2 { animation: sparkFire 0.72s linear 0.12s infinite; }
+    .pu-svg .sp-3 { animation: sparkFire 0.72s linear 0.24s infinite; }
+    .pu-svg .sp-4 { animation: sparkFire 0.72s linear 0.36s infinite; }
+    .pu-svg .sp-5 { animation: sparkFire 0.72s linear 0.48s infinite; }
+    .pu-svg .sp-6 { animation: sparkFire 0.72s linear 0.60s infinite; }
+
+    /* MODO 2: SOLO ICE / DERATING (>290 km/h, +400 kW) */
+    .pu-svg.ice-only .flow-ice { opacity: 1; animation-duration: 0.45s; }
+    .pu-svg.ice-only .flow-elec { stroke: #64748b; opacity: 0.2; animation: none; }
+    .pu-svg.ice-only .flow-axle { stroke: #e10600; animation: puFlowFwd 0.5s linear infinite; }
+    .pu-svg.ice-only .pu-spin-fast { animation-duration: 3.0s; opacity: 0.4; }
+    .pu-svg.ice-only .tire-tread { animation-duration: 0.22s; }
+
+    /* MODO 3: SUPER-CLIPPING EN RECTA (ICE empuja + MGU-K recarga -120 kW) */
+    .pu-svg.clipping .flow-ice { opacity: 0.9; animation-duration: 0.55s; }
+    .pu-svg.clipping .flow-elec { stroke: #f59e0b; animation: puFlowRev 0.95s linear infinite; }
+    .pu-svg.clipping .flow-axle { stroke: #f59e0b; animation: puFlowFwd 0.6s linear infinite; }
+    .pu-svg.clipping .pu-spin-fast { animation-direction: reverse; animation-duration: 1.1s; }
+    .pu-svg.clipping .tire-tread { animation-duration: 0.28s; }
+
+    /* MODO 4: FRENADA / REGENERACIÓN (-350 kW) */
+    .pu-svg.braking .flow-ice { opacity: 0.16; animation-duration: 1.8s; }
+    .pu-svg.braking .flow-elec { stroke: #38bdf8; animation: puFlowRev 0.5s linear infinite; }
+    .pu-svg.braking .flow-axle { stroke: #38bdf8; animation: puFlowRev 0.5s linear infinite; }
+    .pu-svg.braking .pu-spin { animation-duration: 2.2s; }
+    .pu-svg.braking .pu-spin-fast { animation-direction: reverse; animation-duration: 0.65s; }
+    .pu-svg.braking .tire-tread { animation-duration: 0.85s; }
+    .pu-svg.braking .brake-disc { opacity: 0.95; }
+    .pu-svg.braking .p-top-1, .pu-svg.braking .p-bot-1,
+    .pu-svg.braking .p-top-2, .pu-svg.braking .p-bot-2,
+    .pu-svg.braking .p-top-3, .pu-svg.braking .p-bot-3 { animation-duration: 1.5s; }
+    .pu-svg.braking .sp-1, .pu-svg.braking .sp-2, .pu-svg.braking .sp-3,
+    .pu-svg.braking .sp-4, .pu-svg.braking .sp-5, .pu-svg.braking .sp-6 { opacity: 0.04; animation: none; }
+
+    .pu-mode-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-family: "Consolas", monospace;
+      font-size: 0.92rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      cursor: pointer;
+      border: 1px solid rgba(0, 230, 118, 0.45);
+      background: rgba(0, 230, 118, 0.12);
+      color: var(--ers-green);
+      transition: all 0.3s ease;
+    }
+    .pu-mode-pill.ice-only {
+      border-color: rgba(225, 6, 0, 0.55);
+      background: rgba(225, 6, 0, 0.14);
+      color: #ff6b66;
+    }
+    .pu-mode-pill.clipping {
+      border-color: rgba(245, 158, 11, 0.55);
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+    }
+    .pu-mode-pill.braking {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--tele-cyan);
+    }
+
+    @media (max-width: 1024px) {
+      .slide { padding: 24px 24px 64px 24px; }
+      .grid-2, .grid-3, .grid-4, .split-wide { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Pit-Wall HUD -->
+  <header class="hud-top">
+    <div class="hud-brand">
+      <span class="f1-pill">F1 2026</span>
+      <span>POWER UNIT ML · PIT WALL</span>
+    </div>
+    <div class="hud-center">
+      <div class="ers-bar-wrap">
+        <span>BATERÍA</span>
+        <div class="ers-bar"><div class="ers-fill" id="ersFill"></div></div>
+        <span id="slideCounter" style="color: var(--text-main); margin-left: 4px;">01 / 12</span>
+      </div>
+    </div>
+    <div class="hud-clock">TIME <span id="clock">00:00:00</span></div>
+  </header>
+
+  <main class="deck">
+
+    <!-- SLIDE 1: PORTADA -->
+    <section class="slide active hero-center">
+      <div class="hero-accent"></div>
+      <div class="kicker">Bootcamp Data Science · Proyecto Individual ML</div>
+      <h1>OPTIMIZACIÓN DE MAPAS MOTOR<br />EN LA FÓRMULA 1 DE 2026</h1>
+      <p class="subtitle">
+        Cómo el Machine Learning y el Aprendizaje por Refuerzo permiten gestionar la nueva Unidad de Potencia FIA 2026
+        en cualquiera de los <strong>23 Grandes Premios</strong> del calendario.
+      </p>
+      <div class="hero-meta">
+        <div class="pill-info"><strong>Datos:</strong> Telemetría oficial FastF1 2026</div>
+        <div class="pill-info"><strong>Pipeline:</strong> PCA/K-Means + LightGBM PIML + PPO (Gymnasium)</div>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: PRESENTACIÓN DE LA UNIDAD DE POTENCIA -->
+    <section class="slide">
+      <div class="kicker">01 · La Unidad de Potencia 2026</div>
+      <h2>¿Qué es una Unidad de Potencia en la F1 de 2026?</h2>
+      <p class="subtitle">
+        Un sistema híbrido donde la parte eléctrica gana un peso decisivo junto al motor térmico.
+      </p>
+      <div class="split-wide" style="grid-template-columns: 1.05fr 1.25fr; align-items: stretch;">
+        <div class="card card-green" style="display:flex; flex-direction:column; justify-content:center; gap: 22px; padding: 30px 32px;">
+          <div style="display:flex; align-items:baseline; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:16px;">
+            <div>
+              <h3>Motor de Combustión (ICE)</h3>
+              <p>V6 turbo · ~536 CV</p>
+            </div>
+            <div class="kpi-num kpi-red" style="margin:0;">~400 kW</div>
+          </div>
+          <div style="display:flex; align-items:baseline; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:16px;">
+            <div>
+              <h3>Motor Eléctrico (MGU-K)</h3>
+              <p>Despliegue y recarga · ~469 CV</p>
+            </div>
+            <div class="kpi-num kpi-green" style="margin:0;">350 kW</div>
+          </div>
+          <div style="display:flex; align-items:baseline; justify-content:space-between;">
+            <div>
+              <h3>Batería (ES)</h3>
+              <p>Almacenamiento útil por ciclo</p>
+            </div>
+            <div class="kpi-num kpi-cyan" style="margin:0;">4.0 MJ</div>
+          </div>
+        </div>
+
+        <div class="card card-cyan" style="padding: 14px 18px; display:flex; flex-direction:column; justify-content:center; align-items:center;">
+          <div id="puModePill" class="pu-mode-pill" title="Clic para alternar Aceleración / Frenada">
+            ● ACELERACIÓN · ICE + MGU-K (+750 kW)
+          </div>
+          <svg id="puSvg" class="pu-svg" viewBox="0 0 680 340" style="width:100%; height:auto; max-height:47vh;" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <filter id="glowGreen" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="2.8" result="b" />
+                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+              <filter id="glowRed" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="2.5" result="b" />
+                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+              <filter id="glowCyan" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="2.5" result="b" />
+                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+              <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#1e293b" stop-opacity="0.55" />
+                <stop offset="50%" stop-color="#0f172a" stop-opacity="0.72" />
+                <stop offset="100%" stop-color="#1e293b" stop-opacity="0.55" />
+              </linearGradient>
+            </defs>
+
+            <!-- ALERÓN DELANTERO F1 EN FLECHA HACIA DELANTE (morro apunta a la izquierda) -->
+            <path d="M 22 146 L 44 76 L 66 78 L 58 148 L 58 192 L 66 262 L 44 264 L 22 194 Z"
+                  fill="rgba(148,163,184,0.14)" stroke="rgba(203,213,225,0.5)" stroke-width="1.5" />
+            <line x1="34" y1="112" x2="54" y2="112" stroke="rgba(225,6,0,0.5)" stroke-width="1.4" />
+            <line x1="34" y1="228" x2="54" y2="228" stroke="rgba(225,6,0,0.5)" stroke-width="1.4" />
+            <!-- Endplates delanteros -->
+            <rect x="40" y="70" width="32" height="7" rx="3" fill="rgba(225,6,0,0.6)" stroke="rgba(226,232,240,0.5)" />
+            <rect x="40" y="263" width="32" height="7" rx="3" fill="rgba(225,6,0,0.6)" stroke="rgba(226,232,240,0.5)" />
+
+            <!-- BRAZOS DE SUSPENSIÓN DELANTERA (Double Wishbone) -->
+            <path d="M 118 86 L 146 150 M 148 86 L 170 148 M 118 254 L 146 190 M 148 254 L 170 192"
+                  stroke="#64748b" stroke-width="2.6" stroke-linecap="round" />
+
+            <!-- BRAZOS DE SUSPENSIÓN TRASERA -->
+            <path d="M 526 84 L 496 152 M 566 84 L 582 158 M 526 256 L 496 188 M 566 256 L 582 182"
+                  stroke="#64748b" stroke-width="2.6" stroke-linecap="round" />
+
+            <!-- SUELO AERODINÁMICO (Floor) -->
+            <path d="M 204 102 L 492 100 L 508 118 L 508 222 L 492 240 L 204 238 L 194 212 L 194 128 Z"
+                  fill="rgba(15,23,42,0.55)" stroke="rgba(148,163,184,0.22)" stroke-width="1.2" />
+
+            <!-- CARROCERÍA MONOPLAZA F1: morro afilado sobresaliendo adelante + pontones + Coke-bottle hacia zaga -->
+            <path d="M 12 165 Q 34 156 118 148 L 196 142 L 210 108 Q 226 104 252 106 L 386 112 Q 442 118 476 142 L 548 152 L 606 160 L 614 170 L 606 180 L 548 188 L 476 198 Q 442 222 386 228 L 252 234 Q 226 236 210 232 L 196 198 L 118 192 Q 34 184 12 175 Z"
+                  fill="url(#bodyGrad)" stroke="rgba(226,232,240,0.48)" stroke-width="1.8" />
+            <!-- Entradas de aire de los pontones -->
+            <line x1="210" y1="108" x2="208" y2="140" stroke="#38bdf8" stroke-width="2.2" opacity="0.6" />
+            <line x1="210" y1="232" x2="208" y2="200" stroke="#38bdf8" stroke-width="2.2" opacity="0.6" />
+            <!-- Cockpit + Halo -->
+            <ellipse cx="222" cy="170" rx="28" ry="15" fill="#090d14" stroke="rgba(148,163,184,0.35)" stroke-width="1.2" />
+            <path d="M 188 170 L 208 170 M 208 170 Q 222 153 246 157 M 208 170 Q 222 187 246 183"
+                  fill="none" stroke="rgba(226,232,240,0.5)" stroke-width="2.4" stroke-linecap="round" />
+
+            <!-- ALERÓN TRASERO COMPACTO + ENDPLATES -->
+            <rect x="616" y="106" width="32" height="128" rx="4" fill="rgba(148,163,184,0.14)" stroke="rgba(203,213,225,0.5)" stroke-width="1.5" />
+            <line x1="636" y1="106" x2="636" y2="234" stroke="rgba(225,6,0,0.6)" stroke-width="2" />
+            <rect x="612" y="101" width="40" height="6" rx="2" fill="rgba(225,6,0,0.65)" />
+            <rect x="612" y="233" width="40" height="6" rx="2" fill="rgba(225,6,0,0.65)" />
+
+            <!-- RUEDAS DELANTERAS + DISCOS DE FRENO -->
+            <rect x="96" y="48" width="68" height="36" rx="8" fill="#090d14" stroke="#64748b" stroke-width="2" />
+            <line x1="106" y1="66" x2="154" y2="66" stroke="#64748b" stroke-width="2.5" class="tire-tread" />
+            <rect x="118" y="84" width="24" height="5" rx="2" fill="#ff3b00" class="brake-disc" filter="url(#glowRed)" />
+
+            <rect x="96" y="256" width="68" height="36" rx="8" fill="#090d14" stroke="#64748b" stroke-width="2" />
+            <line x1="106" y1="274" x2="154" y2="274" stroke="#64748b" stroke-width="2.5" class="tire-tread" />
+            <rect x="118" y="251" width="24" height="5" rx="2" fill="#ff3b00" class="brake-disc" filter="url(#glowRed)" />
+
+            <!-- RUEDAS TRASERAS (MÁS ANCHAS) + DISCOS DE FRENO -->
+            <rect x="510" y="38" width="76" height="44" rx="9" fill="#090d14" stroke="#00e676" stroke-width="2" />
+            <line x1="522" y1="60" x2="574" y2="60" stroke="#00e676" stroke-width="2.8" class="tire-tread" />
+            <rect x="536" y="82" width="24" height="5" rx="2" fill="#ff3b00" class="brake-disc" filter="url(#glowRed)" />
+
+            <rect x="510" y="258" width="76" height="44" rx="9" fill="#090d14" stroke="#00e676" stroke-width="2" />
+            <line x1="522" y1="280" x2="574" y2="280" stroke="#00e676" stroke-width="2.8" class="tire-tread" />
+            <rect x="536" y="253" width="24" height="5" rx="2" fill="#ff3b00" class="brake-disc" filter="url(#glowRed)" />
+
+            <!-- PALIERES DEL TREN TRASERO (CONECTADOS AL DIFERENCIAL) -->
+            <line x1="548" y1="82" x2="548" y2="258" stroke="#475569" stroke-width="6" />
+            <line x1="548" y1="170" x2="548" y2="84" stroke-width="3.4" class="flow-axle" filter="url(#glowGreen)" />
+            <line x1="548" y1="170" x2="548" y2="256" stroke-width="3.4" class="flow-axle" filter="url(#glowGreen)" />
+
+            <!-- BATERÍA ES (4.0 MJ) EN EL CENTRO DEL CHASIS -->
+            <rect x="200" y="142" width="74" height="56" rx="7" fill="#0d1522" stroke="#38bdf8" stroke-width="2" filter="url(#glowCyan)" />
+            <rect x="207" y="152" width="60" height="36" rx="3" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.35)" />
+            <rect id="esFillBar" class="es-fill-bar" x="209" y="154" width="52" height="32" rx="2" fill="#38bdf8" />
+            <text x="237" y="132" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="700" font-family="Consolas, monospace">ES · 4.0 MJ</text>
+
+            <!-- CABLE DE ALTA TENSIÓN: BATERÍA ES <-> MGU-K -->
+            <path d="M 237 198 L 237 268 L 368 268 L 368 252" fill="none" stroke-width="3.4" class="flow-elec" filter="url(#glowCyan)" />
+
+            <!-- BLOQUE MOTOR V6 TURBO (ICE ~400 kW) -->
+            <rect x="296" y="114" width="132" height="112" rx="10" fill="#0d1522" stroke="#e10600" stroke-width="2" />
+            <!-- Cigüeñal central conectado directamente a la Caja de Cambios y Diferencial -->
+            <line x1="302" y1="170" x2="548" y2="170" stroke="#64748b" stroke-width="5.5" />
+            <line x1="304" y1="170" x2="544" y2="170" stroke="#e10600" stroke-width="3.4" class="flow-ice" filter="url(#glowRed)" />
+
+            <!-- Camisas superiores (3 cilindros) -->
+            <rect x="312" y="122" width="24" height="36" rx="4" fill="#070a10" stroke="rgba(225,6,0,0.5)" />
+            <rect x="350" y="122" width="24" height="36" rx="4" fill="#070a10" stroke="rgba(225,6,0,0.5)" />
+            <rect x="388" y="122" width="24" height="36" rx="4" fill="#070a10" stroke="rgba(225,6,0,0.5)" />
+            <!-- Camisas inferiores (3 cilindros) -->
+            <rect x="312" y="182" width="24" height="36" rx="4" fill="#070a10" stroke="rgba(225,6,0,0.5)" />
+            <rect x="350" y="182" width="24" height="36" rx="4" fill="#070a10" stroke="rgba(225,6,0,0.5)" />
+            <rect x="388" y="182" width="24" height="36" rx="4" fill="#070a10" stroke="rgba(225,6,0,0.5)" />
+
+            <!-- Destellos de combustión -->
+            <ellipse cx="324" cy="126" rx="8" ry="3.5" fill="#fbbf24" class="sp-1" />
+            <ellipse cx="324" cy="214" rx="8" ry="3.5" fill="#fbbf24" class="sp-2" />
+            <ellipse cx="362" cy="126" rx="8" ry="3.5" fill="#fbbf24" class="sp-3" />
+            <ellipse cx="362" cy="214" rx="8" ry="3.5" fill="#fbbf24" class="sp-4" />
+            <ellipse cx="400" cy="126" rx="8" ry="3.5" fill="#fbbf24" class="sp-5" />
+            <ellipse cx="400" cy="214" rx="8" ry="3.5" fill="#fbbf24" class="sp-6" />
+
+            <!-- 6 Pistones con biela (orden real V6: 1-4-2-5-3-6) -->
+            <g class="p-top-1"><line x1="324" y1="146" x2="324" y2="167" stroke="#cbd5e1" stroke-width="2.5" /><rect x="315" y="132" width="18" height="14" rx="3" fill="#e10600" stroke="#ff8a80" /></g>
+            <g class="p-bot-1"><line x1="324" y1="173" x2="324" y2="194" stroke="#cbd5e1" stroke-width="2.5" /><rect x="315" y="194" width="18" height="14" rx="3" fill="#e10600" stroke="#ff8a80" /></g>
+            <g class="p-top-2"><line x1="362" y1="146" x2="362" y2="167" stroke="#cbd5e1" stroke-width="2.5" /><rect x="353" y="132" width="18" height="14" rx="3" fill="#e10600" stroke="#ff8a80" /></g>
+            <g class="p-bot-2"><line x1="362" y1="173" x2="362" y2="194" stroke="#cbd5e1" stroke-width="2.5" /><rect x="353" y="194" width="18" height="14" rx="3" fill="#e10600" stroke="#ff8a80" /></g>
+            <g class="p-top-3"><line x1="400" y1="146" x2="400" y2="167" stroke="#cbd5e1" stroke-width="2.5" /><rect x="391" y="132" width="18" height="14" rx="3" fill="#e10600" stroke="#ff8a80" /></g>
+            <g class="p-bot-3"><line x1="400" y1="173" x2="400" y2="194" stroke="#cbd5e1" stroke-width="2.5" /><rect x="391" y="194" width="18" height="14" rx="3" fill="#e10600" stroke="#ff8a80" /></g>
+
+            <text x="362" y="102" text-anchor="middle" fill="#ff554d" font-size="12.5" font-weight="700" font-family="Consolas, monospace">ICE V6 TURBO · ~400 kW</text>
+
+            <!-- TURBO DE 6 ÁLABES -->
+            <g class="pu-spin">
+              <circle cx="448" cy="134" r="14" fill="#0d1522" stroke="#ff554d" stroke-width="2" filter="url(#glowRed)" />
+              <line x1="448" y1="122" x2="448" y2="146" stroke="#ff554d" stroke-width="2" />
+              <line x1="436" y1="134" x2="460" y2="134" stroke="#ff554d" stroke-width="2" />
+              <line x1="440" y1="126" x2="456" y2="142" stroke="#ff554d" stroke-width="1.5" />
+              <line x1="456" y1="126" x2="440" y2="142" stroke="#ff554d" stroke-width="1.5" />
+              <circle cx="448" cy="134" r="3" fill="#fbbf24" />
+            </g>
+
+            <!-- CAJA DE CAMBIOS (GEARBOX) CONECTANDO ICE + MGU-K AL DIFERENCIAL TRASERO -->
+            <rect x="444" y="152" width="84" height="36" rx="6" fill="#121826" stroke="#94a3b8" stroke-width="1.8" />
+            <text x="486" y="146" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700" font-family="Consolas, monospace">CAJA DE CAMBIOS</text>
+            <!-- Flujo combinado dentro de la caja de cambios hacia el diferencial -->
+            <line x1="446" y1="166" x2="540" y2="166" stroke="#e10600" stroke-width="3" class="flow-ice" />
+            <line x1="446" y1="176" x2="540" y2="176" stroke-width="3" class="flow-elec" />
+
+            <!-- MGU-K (350 kW) ACOPLADO A LA TRANSMISIÓN -->
+            <rect x="336" y="236" width="90" height="38" rx="8" fill="#0d1522" stroke="#00e676" stroke-width="2" filter="url(#glowGreen)" />
+            <g class="pu-spin-fast">
+              <circle cx="358" cy="255" r="11" fill="none" stroke="#00e676" stroke-width="2.2" stroke-dasharray="6 4" />
+              <line x1="358" y1="246" x2="358" y2="264" stroke="#00e676" stroke-width="1.8" />
+              <line x1="349" y1="255" x2="367" y2="255" stroke="#00e676" stroke-width="1.8" />
+              <circle cx="358" cy="255" r="3" fill="#00e676" />
+            </g>
+            <text x="398" y="259" text-anchor="middle" fill="#00e676" font-size="12" font-weight="700" font-family="Consolas, monospace">MGU-K</text>
+            <text x="381" y="290" text-anchor="middle" fill="#00e676" font-size="12" font-weight="700" font-family="Consolas, monospace">350 kW</text>
+
+            <!-- Eje acoplamiento MGU-K <-> Caja de cambios / Tren trasero -->
+            <path d="M 426 255 L 466 255 L 466 178" fill="none" stroke-width="3.4" class="flow-elec" filter="url(#glowGreen)" />
+
+            <!-- Diferencial trasero -->
+            <circle cx="548" cy="170" r="11" fill="#161e2e" stroke="#f1f5f9" stroke-width="2.2" />
+            <circle cx="548" cy="170" r="4" fill="#00e676" />
+
+            <!-- Pie técnico -->
+            <text x="340" y="328" text-anchor="middle" fill="#94a3b8" font-size="11.5" font-family="Consolas, monospace">
+              ICE + MGU-K ACOPLADOS AL TREN TRASERO · SIN MGU-H · CLIC ARRIBA PARA CAMBIAR MODO
+            </text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: REGLAS Y LIMITACIONES DE LA FIA -->
+    <section class="slide">
+      <div class="kicker">02 · Normativa técnica FIA 2026</div>
+      <h2>Restricciones reglamentarias</h2>
+      <p class="subtitle">
+        Límites que impone la FIA sobre el uso y la recuperación de energía eléctrica.
+      </p>
+      <div class="card card-red" style="max-width: 920px; width: 100%; margin: 10px auto 0 auto; padding: 30px 36px;">
+        <ul style="gap: 14px;">
+          <li><strong>Batería útil máxima:</strong> 4.0 MJ por ciclo.</li>
+          <li><strong>Límite de recuperación por vuelta:</strong> 8.5 MJ estándar (7.0 MJ en circuitos rápidos como Monza y Silverstone).</li>
+          <li><strong>Tope de potencia en urbanos:</strong> 250 kW en Mónaco y Singapur.</li>
+          <li><strong>Curva de derating:</strong> desde 290 km/h la potencia eléctrica cae linealmente hasta 0 kW en 345 km/h.</li>
+          <li><strong>Modo Override (&lt; 1 s del rival):</strong> mantiene los 350 kW hasta 337 km/h y corta en 355 km/h.</li>
+          <li><strong>Sin MGU-H:</strong> toda la recarga proviene de la frenada (<em>brake-by-wire</em>) o del <em>super-clipping</em> en recta.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: DATOS, LIMPIEZA Y TRANSFORMACIÓN -->
+    <section class="slide">
+      <div class="kicker">03 · Datos y transformación <span class="badge badge-cyan">FastF1 · 23 GP</span></div>
+      <h2>Origen de los datos, limpieza y transformación</h2>
+      <p class="subtitle">
+        Recogemos telemetría oficial de la temporada F1 2026 (23 Grandes Premios) y la transformamos en variables listas para los modelos.
+      </p>
+      <div class="grid-2">
+        <div class="card card-cyan">
+          <h3>1. Origen y limpieza</h3>
+          <ul>
+            <li><strong>Fuente:</strong> API <strong>FastF1</strong> (sesiones Q y R).</li>
+            <li><strong>Variables brutas:</strong> velocidad, RPM, marcha, acelerador (%), freno (%), distancia (m), coordenadas (X, Y, Z), compuesto y <code>LapTime</code>.</li>
+            <li><strong>Limpieza:</strong> fuera boxes, SC/banderas, vuelta 1 y las 4 carreras con lluvia en entrenamiento (solo seco).</li>
+            <li><strong>Split por circuito:</strong> 7 circuitos Train vs 3 Test jamás vistos (Bakú, Silverstone, Mónaco).</li>
+          </ul>
+        </div>
+        <div class="card card-green">
+          <h3>2. Variables tras la transformación</h3>
+          <ul>
+            <li><strong>Tramos de 50 m (micro-sectores):</strong> agregamos cada vuelta en bloques de 50 m (545,768 tramos) y derivamos aceleración (<code>ax</code>) y límite MGU-K FIA.</li>
+            <li><strong>Geometría 3D desde (X, Y, Z):</strong> curvatura, curvatura a +150 m, pendiente, % de recta y curvatura media del circuito.</li>
+            <li><strong>Estado previo (<code>shift(1)</code>):</strong> sustituimos velocidad, marcha y aceleración instantáneas por las del tramo anterior, manteniendo acelerador (%), freno (%), compuesto y sesión.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: PCA EXPLICADO + GRÁFICO 3D INTERACTIVO -->
+    <section class="slide">
+      <div class="kicker">04 · Fase 1 · Reducción de dimensionalidad <span class="badge badge-cyan">PCA · 6 componentes · 94.8 % var.</span></div>
+      <h2>¿Por qué aplicamos PCA antes de buscar los modos motor?</h2>
+      <div class="split-wide" style="grid-template-columns: 0.88fr 1.72fr;">
+        <div class="card card-cyan">
+          <h3>De 10 variables a 6 ejes</h3>
+          <ul>
+            <li><strong>PC1 (41.7 %):</strong> recta / alta velocidad vs curva lenta.</li>
+            <li><strong>PC2 (22.3 %):</strong> aceleración vs frenada.</li>
+            <li><strong>PC3 (9.9 %) y PC4 (8.7 %):</strong> aíslan <strong>Override (+3.5)</strong> y <strong>Super-clipping (−3.0)</strong>.</li>
+            <li><strong>PC5 y PC6 (12.2 %):</strong> matices de marcha, RPM y carga (<strong>94.8 %</strong> total).</li>
+            <li>Ajustado solo en <strong>7 circuitos Train</strong> (sin fuga de datos).</li>
+          </ul>
+        </div>
+        <div class="img-frame" style="padding: 8px; position: relative;">
+          <iframe id="pca3dFrame" src="img/pca_3d_dark.html" style="width: 100%; height: 60vh; border: none; border-radius: 8px; background: #0B0F17;"></iframe>
+          <div class="img-caption" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Gráfico 3D interactivo (PC1 × PC2 × PC4): arrastra para rotar y haz zoom con la rueda.</span>
+            <button id="expand3dBtn" style="background:var(--f1-red); color:#fff; border:none; padding:4px 10px; border-radius:5px; cursor:pointer; font-size:0.9rem;">⛶ Ampliar</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: CLUSTERING (TABLA ORDENADA 0..5 -> 3 ACCIONES) -->
+    <section class="slide">
+      <div class="kicker">05 · Fase 1 · Clustering <span class="badge badge-green">K-Means k=6 · Silhouette Test 0.4793</span></div>
+      <h2>Los 6 modos motor descubiertos — y por qué usamos 3 acciones en RL</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Clúster</th>
+            <th>Modo físico descubierto</th>
+            <th>Comportamiento en pista</th>
+            <th>Papel en el simulador RL</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>0</strong></td><td>Curva lenta / chicane</td><td>Baja velocidad y alta curvatura</td><td>Impuesto por el trazado</td></tr>
+          <tr class="highlight"><td><strong>1</strong></td><td>Despliegue pleno (&lt;290)</td><td>Acelerador a fondo empujando con batería</td><td><strong>Acción 1 (50 %) / Acción 2 (100 %)</strong></td></tr>
+          <tr><td><strong>2</strong></td><td>Recta Derating (&gt;290)</td><td>Recorte progresivo FIA entre 290 y 345 km/h</td><td>Impuesto por la curva FIA</td></tr>
+          <tr><td><strong>3</strong></td><td>Override en carrera</td><td>Persecución &lt;1 s (350 kW hasta 337 km/h)</td><td>Escenario de tráfico aparte</td></tr>
+          <tr><td><strong>4</strong></td><td>Frenada / Harvest</td><td>Frenada fuerte (regeneración −350 kW)</td><td>Automático (<em>brake-by-wire</em>)</td></tr>
+          <tr class="highlight"><td><strong>5</strong></td><td>Super-clipping real</td><td>Acelerador a fondo al límite / recarga en recta</td><td><strong>Acción 0 (Ahorro / −120 kW)</strong></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SLIDE 7: FASE 2 — EL GEMELO DIGITAL (LIGHTGBM PIML) -->
+    <section class="slide">
+      <div class="kicker">06 · Fase 2 · Modelo Supervisado <span class="badge badge-green">Gemelo Digital PIML Causal</span></div>
+      <h2>Gemelo Digital: arquitectura <code>LightGBM</code> Physics-Informed</h2>
+      <div class="card card-green" style="margin-bottom: 16px;">
+        <h3>Pipeline, enfoque físico y ablación (16 features causales)</h3>
+        <ul>
+          <li><strong>Pipeline anti-leakage:</strong> <code>RobustScaler</code> + <code>OneHotEncoder</code> + <code>LGBMRegressor</code> (<strong>800 árboles</strong>, <code>lr=0.02</code> y regularización L1/L2) validado con <strong>GroupKFold LOCO</strong> (7 circuitos).</li>
+          <li><strong>Enfoque PIML:</strong> en vez de predecir el tiempo desde cero, predice la variación respecto a la velocidad de entrada (residuo físico), evitando extrapolar mal en curvas lentas.</li>
+          <li><strong>Ablación anti-leakage:</strong> eliminar <code>cluster</code>, <code>real_clipping</code> y <code>real_override</code> mantiene R² (<strong>0.7837</strong> vs 0.7839) y suprime errores <em>OOD</em> en rectas &gt;290 km/h.</li>
+        </ul>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Evolución del Gemelo Digital</th>
+            <th>R² Test (3 GP)</th>
+            <th>Bakú (no visto)</th>
+            <th>Decisión técnica</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Baseline directo (LightGBM sobre <code>sector_time_s</code>)</td>
+            <td>0.7530</td>
+            <td>~3.5 %</td>
+            <td>Descartado (extrapola mal curvas lentas)</td>
+          </tr>
+          <tr>
+            <td>PIML con variables endógenas (<code>cluster/clip/override</code>)</td>
+            <td>0.7839</td>
+            <td>1.82 %</td>
+            <td>Descartado (valles OOD en recta; corr_p 0.496)</td>
+          </tr>
+          <tr class="highlight">
+            <td>PIML 100 % Causal + Contexto geométrico (Oficial)</td>
+            <td>0.7837</td>
+            <td>1.74 %</td>
+            <td>GANADOR · MAE 1.02 % en 23 GP · corr_p 0.872</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SLIDE 8: FASE 3 — EL AGENTE PPO Y GYMNASIUM -->
+    <section class="slide">
+      <div class="kicker">07 · Fase 3 · Reinforcement Learning <span class="badge badge-red">MDP · Gymnasium + PPO</span></div>
+      <h2>Formulación MDP en <code>Gymnasium</code> y optimización con PPO</h2>
+      <div class="grid-2">
+        <div class="card card-cyan">
+          <h3>Entorno MDP (<code>MultiLapCircuit2026Env</code>)</h3>
+          <ul>
+            <li><strong>Estado <code>Box(9)</code>:</strong> posición, velocidad, SoC, energía recuperada, curvatura, curvatura +150 m, acelerador, frenada y combustible.</li>
+            <li><strong>Acciones <code>Discrete(3)</code>:</strong> <code>0</code> (−120 kW &gt;220 km/h o 0 kW), <code>1</code> (50 % <i>P</i><sub>max</sub>), <code>2</code> (100 % <i>P</i><sub>max</sub>); en frenada, <em>brake-by-wire</em> fijo (−350 kW).</li>
+            <li><strong>Recompensa y castigos:</strong> premia cada <strong>décima ganada</strong> frente al ritmo base; penaliza el equivalente a <strong>+0.035 s</strong> por cada tramo sin batería y <strong>+0.7 s por cada MJ</strong> que falte al cruzar meta bajo 2.0 MJ.</li>
+          </ul>
+        </div>
+        <div class="card card-red">
+          <h3>Agente PPO (<code>stable-baselines3</code>)</h3>
+          <ul>
+            <li><strong>Algoritmo:</strong> <em>Proximal Policy Optimization</em> (<code>MlpPolicy</code>) con actualizaciones acotadas para aprender de forma estable en secuencias largas.</li>
+            <li><strong>Parámetros clave:</strong> <strong>120,000 pasos</strong> por circuito y <code>gamma=0.99</code> (prioriza la sostenibilidad a largo plazo frente al beneficio inmediato).</li>
+            <li><strong>Entrenamiento y evaluación:</strong> entrena en <strong>stints de 5 vueltas</strong> con combustible aleatorio (10–100 kg) para dominar coche pesado y ligero; se evalúa en <strong>50 vueltas</strong> (768 kg + fuel) con 200 sims estocásticas (IC 95 %).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: RESULTADOS GLOBALES 23 GP -->
+    <section class="slide">
+      <div class="kicker">07 · Resultados globales <span class="badge badge-green">23 / 23 Grandes Premios</span></div>
+      <h2>Generalización validada en todo el calendario F1 2026 (23 GP)</h2>
+      <div class="split-wide">
+        <div class="img-frame">
+          <img src="img/overview_mae_dark.png" alt="MAE vuelta completa 23 GP" />
+          <div class="img-caption">Error medio de vuelta completa (MAE %) en los 23 GP (incl. Abu Dhabi R23): 1.02 % de media entrenando solo en 7 circuitos.</div>
+        </div>
+        <div class="stack">
+          <div class="card card-green">
+            <div class="kpi-num kpi-green">1.02 %</div>
+            <h3>MAE vuelta media (23 GP)</h3>
+            <p>En torno al 1 % entrenando solo con 7 circuitos. Abu Dhabi R23: <strong>1.59 %</strong> · Monza <strong>+0.22 %</strong> · Spa <strong>−0.20 %</strong>.</p>
+          </div>
+          <div class="card card-cyan">
+            <div class="kpi-num kpi-cyan">0.973 / 0.872</div>
+            <h3>Correlación pura (v / P)</h3>
+            <p>Velocidad y potencia aparente (<i>m</i> · <i>v</i> · <i>a</i><sub>x</sub>) sobre la vuelta entera sin anclaje en los 23 circuitos.</p>
+          </div>
+          <div class="card card-red">
+            <div class="kpi-num kpi-red">−3.88 s/vuelta</div>
+            <h3>Ganancia PPO vs Eco (23/23)</h3>
+            <p><strong>21/23 GP con 0 tramos sin batería</strong> (vs &gt;1,300 del modo Equilibrado 50 %).</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: CASO PRÁCTICO ABU DHABI R23 (LUT + MAPA INDEPENDIENTES) -->
+    <section class="slide">
+      <div class="kicker">07 · Explicabilidad y entregable <span class="badge badge-amber">Abu Dhabi (R23) · Última carrera · No visto</span></div>
+      <h2>Entregable por circuito: ECU Lookup Table y Mapa de Calor (X, Y)</h2>
+      <div class="grid-2" style="margin-bottom: 16px;">
+        <div class="img-frame">
+          <img src="img/abudhabi_lut_dark.png" alt="ECU Lookup Table Abu Dhabi R23" style="max-height: 46vh;" />
+          <div class="img-caption">ECU Lookup Table 2D — Abu Dhabi (clic para ampliar)</div>
+        </div>
+        <div class="img-frame">
+          <img src="img/abudhabi_map_dark.png" alt="Mapa de potencia MGU-K Abu Dhabi R23" style="max-height: 46vh;" />
+          <div class="img-caption">Mapa de potencia MGU-K sobre trazado (clic para ampliar)</div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card card-green">
+          <h3>ECU Lookup Table 2D</h3>
+          <p>Ataca al <strong>100 % (+350 kW)</strong> en salidas de curva (donde Δ<i>a</i> = Δ<i>P</i> / (<i>m</i> · <i>v</i>) rinde el doble) y recorta en alta velocidad, ganando <strong>−3.35 s/v</strong> frente a Eco.</p>
+        </div>
+        <div class="card card-red">
+          <h3>Mapa de potencia (X, Y) — Yas Marina</h3>
+          <p>Frenadas regenerativas (azul oscuro, −350 kW), salidas de curva en verde (+350 kW) y <strong>0 tramos sin batería</strong> en 50 vueltas (vs <strong>1,263</strong> en Equilibrado).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 11: VALIDACIÓN TELEMETRÍA REAL ABU DHABI R23 + DEMO -->
+    <section class="slide">
+      <div class="kicker">07 · Validación física y demo <span class="badge badge-cyan">Abu Dhabi R23 · Real vs PPO (sin suavizar)</span></div>
+      <h2>La simulación calca la potencia y velocidad real en Abu Dhabi (R23)</h2>
+      <div class="split-wide">
+        <div class="img-frame">
+          <img src="img/abudhabi_lap_dark.png" alt="Abu Dhabi vuelta entera real vs PPO" />
+          <div class="img-caption">Abu Dhabi (R23, jamás visto): velocidad pura sin suavizar (50/t_step) · corr_v = 0.975 · corr_p = 0.920.</div>
+        </div>
+        <div class="stack">
+          <div class="card card-green">
+            <div class="kpi-num kpi-green">+0.16 %</div>
+            <h3>90.41 s vs 90.27 s real</h3>
+            <p>Solo <strong>0.14 s</strong> de diferencia frente a la mediana oficial de carrera en el último GP de la temporada.</p>
+          </div>
+          <div class="card card-cyan">
+            <div class="kpi-num kpi-cyan">0.975 / 0.920</div>
+            <h3>Correlación pura (v / P)</h3>
+            <p>Velocidad pura sin suavizar y potencia neta aparente sobre toda la vuelta de Yas Marina.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 11: LIMITACIONES Y FUTUROS PASOS -->
+    <section class="slide">
+      <div class="kicker">08 · Rigor técnico <span class="badge badge-amber">Transparencia</span></div>
+      <h2>Limitaciones honestas y futuros pasos</h2>
+      <p class="subtitle">
+        Dejar claras las simplificaciones asumidas marca exactamente el alcance actual del proyecto y su evolución natural.
+      </p>
+      <div class="grid-2">
+        <div class="card card-amber">
+          <h3>Limitaciones actuales</h3>
+          <ul>
+            <li><strong>Solo pista seca (SOFT/MEDIUM/HARD):</strong> no aplica en lluvia, donde la falta de tracción limita el despliegue eléctrico.</li>
+            <li><strong>Aire limpio sin desgaste de neumáticos:</strong> tráfico solo en escenario agregado (30 % + Override, +0.02–0.04 s/v).</li>
+            <li><strong>3 acciones discretas (0 / 1 / 2):</strong> simplifican la modulación continua en kW de una ECU real.</li>
+            <li><strong>Amortiguación 0.7 / 0.3 y horizonte de 50v:</strong> garantizan estabilidad en 6,000 pasos y comparabilidad entre GP (misma masa media).</li>
+            <li><strong>Outlier R11 Hungría (−10.69 %):</strong> irregularidades de tráfico/telemetría en esa ronda.</li>
+          </ul>
+        </div>
+        <div class="card card-green">
+          <h3>Futuros pasos</h3>
+          <ul>
+            <li><strong>Control continuo con SAC / TD3:</strong> espacio continuo <code>[-350, +350] kW</code>.</li>
+            <li><strong>Safety Car / VSC estocástico:</strong> matriz de riesgo por circuito y ventana de vueltas.</li>
+            <li><strong>Modelado de lluvia real:</strong> <code>INTERMEDIATE/WET</code> + variables meteorológicas (<code>Rainfall</code>, <code>TrackTemp</code>).</li>
+            <li><strong>Vueltas oficiales por GP (305 km)</strong> + filtro adaptativo <strong>Theil-Sen + IQR</strong> y vaciado de batería en última vuelta.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <div class="lightbox" id="lightbox">
+    <button class="lightbox-close" id="lightboxClose">✕ Cerrar (Esc)</button>
+    <img id="lightboxImg" src="" alt="Vista ampliada" />
+  </div>
+
+  <div class="footer-hint">← / → o Espacio para avanzar · F pantalla completa · Clic en imagen para ampliar</div>
+
+  <div class="controls">
+    <button id="prevBtn" title="Anterior (←)">←</button>
+    <button id="nextBtn" title="Siguiente (→)">→</button>
+    <button id="fsBtn" title="Pantalla completa (F)">⛶</button>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll(".slide"));
+    const counter = document.getElementById("slideCounter");
+    const ersFill = document.getElementById("ersFill");
+    const clockEl = document.getElementById("clock");
+    let current = 0;
+
+    function updateSlide(idx) {
+      current = Math.max(0, Math.min(slides.length - 1, idx));
+      slides.forEach((s, i) => s.classList.toggle("active", i === current));
+      const pad = (n) => String(n).padStart(2, "0");
+      counter.textContent = `${pad(current + 1)} / ${pad(slides.length)}`;
+      ersFill.style.width = `${((current + 1) / slides.length) * 100}%`;
+    }
+
+    function updateClock() {
+      const now = new Date();
+      clockEl.textContent = now.toTimeString().slice(0, 8);
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    document.getElementById("prevBtn").addEventListener("click", () => updateSlide(current - 1));
+    document.getElementById("nextBtn").addEventListener("click", () => updateSlide(current + 1));
+    document.getElementById("fsBtn").addEventListener("click", () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+      else document.exitFullscreen();
+    });
+
+    // Lightbox para ampliar cualquier gráfico al hacer clic
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightboxImg");
+    document.querySelectorAll(".img-frame img").forEach((img) => {
+      img.addEventListener("click", () => {
+        lightboxImg.src = img.src;
+        lightbox.classList.add("open");
+      });
+    });
+    const closeLightbox = () => lightbox.classList.remove("open");
+    lightbox.addEventListener("click", closeLightbox);
+    document.getElementById("lightboxClose").addEventListener("click", closeLightbox);
+
+    // Ampliar gráfico 3D a pantalla completa
+    const expand3dBtn = document.getElementById("expand3dBtn");
+    const pca3dFrame = document.getElementById("pca3dFrame");
+    if (expand3dBtn && pca3dFrame) {
+      expand3dBtn.addEventListener("click", () => {
+        if (pca3dFrame.requestFullscreen) pca3dFrame.requestFullscreen();
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && lightbox.classList.contains("open")) {
+        closeLightbox();
+        return;
+      }
+      if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+        e.preventDefault();
+        updateSlide(current + 1);
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        updateSlide(current - 1);
+      } else if (e.key === "f" || e.key === "F") {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+        else document.exitFullscreen();
+      }
+    });
+
+    // Ciclo dinámico de 4 fases reales F1 2026:
+    // 0: Despliegue (+750 kW) -> 1: Solo ICE / Derating (+400 kW) -> 2: Super-clipping (-120 kW) -> 3: Frenada (-350 kW)
+    const puSvg = document.getElementById("puSvg");
+    const puModePill = document.getElementById("puModePill");
+    const esFillBar = document.getElementById("esFillBar");
+    const puModes = [
+      { cls: "",         label: "● 1/4 DESPLIEGUE MÁXIMO · ICE + MGU-K (+750 kW)",    barW: "16", barCol: "#00e676" },
+      { cls: "ice-only", label: "● 2/4 SOLO ICE · DERATING >290 km/h (+400 kW)",      barW: "16", barCol: "#ff6b66" },
+      { cls: "clipping", label: "● 3/4 SUPER-CLIPPING · ICE + RECARGA (−120 kW)",     barW: "32", barCol: "#f59e0b" },
+      { cls: "braking",  label: "● 4/4 FRENADA · REGENERACIÓN BRAKE-BY-WIRE (−350 kW)", barW: "56", barCol: "#38bdf8" },
+    ];
+    let puPhase = 0;
+
+    function setPuPhase(idx) {
+      puPhase = idx % puModes.length;
+      if (!puSvg || !puModePill || !esFillBar) return;
+      const m = puModes[puPhase];
+      puSvg.className.baseVal = "pu-svg" + (m.cls ? " " + m.cls : "");
+      puModePill.className = "pu-mode-pill" + (m.cls ? " " + m.cls : "");
+      puModePill.textContent = m.label;
+      esFillBar.setAttribute("width", m.barW);
+      esFillBar.setAttribute("fill", m.barCol);
+    }
+
+    if (puModePill) {
+      puModePill.addEventListener("click", () => setPuPhase(puPhase + 1));
+      setTimeout(() => setPuPhase(0), 150);
+      setInterval(() => setPuPhase(puPhase + 1), 6500);
+    }
+
+    updateSlide(0);
+  </script>
+</body>
+</html>

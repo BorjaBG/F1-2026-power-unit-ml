@@ -55,11 +55,11 @@ def prepare_piml_features(df_c: pd.DataFrame) -> pd.DataFrame:
     """Construye `prev_ax`, `t_kin_prev` y el contexto geométrico global (Forma A)."""
     df = df_c.sort_values(["SessionType", "Driver", "LapNumber", "micro_sector"]).copy()
     grp = df.groupby(["SessionType", "Driver", "LapNumber"])
-    if "prev_speed" not in df.columns:
+    if "prev_speed" not in df.columns or df["prev_speed"].isna().all():
         df["prev_speed"] = grp["speed_mean"].shift(1)
-    if "prev_gear" not in df.columns:
+    if "prev_gear" not in df.columns or df["prev_gear"].isna().all():
         df["prev_gear"] = grp["gear_mean"].shift(1)
-    if "prev_mguk_limit" not in df.columns:
+    if "prev_mguk_limit" not in df.columns or df["prev_mguk_limit"].isna().all():
         df["prev_mguk_limit"] = grp["mguk_limit_mean"].shift(1)
     df["prev_ax"] = grp["ax_mean"].shift(1).fillna(0.0)
     df = df.dropna(subset=["prev_speed", "prev_gear", "prev_mguk_limit"]).copy()

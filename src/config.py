@@ -102,4 +102,5 @@ CIRCUITS_2026 = {
     20: ("São Paulo Grand Prix",     "Lluvia R",   "Media", 8.5, 350.0),
     21: ("Las Vegas Grand Prix",     "Nuevo",      "Alta",  8.5, 350.0),
     22: ("Qatar Grand Prix",         "Zero-shot",  "Media", 8.5, 350.0),
+    23: ("Abu Dhabi Grand Prix",     "Nuevo",      "Media", 8.5, 350.0),
 }

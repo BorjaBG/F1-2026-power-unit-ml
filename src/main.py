@@ -36,10 +36,10 @@ def ask_round_number() -> int:
     for rnd, (name, role, tier, fia_lim, p_cap) in CIRCUITS_2026.items():
         print(f"  {rnd:2d} · {name:<26s} [{role:<9s} | {tier:<5s} | {fia_lim:.1f} MJ / {int(p_cap)} kW]")
     while True:
-        raw = input("\nElige el número de circuito (1-22): ").strip()
+        raw = input("\nElige el número de circuito (1-23): ").strip()
         if raw.isdigit() and int(raw) in CIRCUITS_2026:
             return int(raw)
-        print("Número no válido. Introduce un entero entre 1 y 22.")
+        print("Número no válido. Introduce un entero entre 1 y 23.")
 
 
 def plot_full_lap_validation(df_c: pd.DataFrame, env_1lap, ppo_model, ev_name: str, out_path: Path):
@@ -168,7 +168,7 @@ def run_circuit(round_num: int, timesteps: int = RL_TIMESTEPS, save_plot: bool =
 
 def main():
     parser = argparse.ArgumentParser(description="Simulador de Mapa Motor F1 2026 (PIML + PPO)")
-    parser.add_argument("--round", type=int, default=None, help="Número de ronda del calendario 2026 (1-22)")
+    parser.add_argument("--round", type=int, default=None, help="Número de ronda del calendario 2026 (1-23)")
     parser.add_argument("--timesteps", type=int, default=RL_TIMESTEPS, help="Pasos de entrenamiento PPO")
     parser.add_argument("--no-plot", action="store_true", help="No guardar la gráfica de vuelta completa")
     args = parser.parse_args()
