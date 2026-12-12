@@ -77,7 +77,7 @@ FEATURES_CLUSTER = [
     "real_override",
 ]
 
-# Catálogo oficial de los 22 Grandes Premios F1 2026:
+# Catálogo oficial de los 23 Grandes Premios F1 2026:
 # round -> (nombre, rol, categoria_velocidad, fia_harvest_limit_r_mj, max_power_kw)
 CIRCUITS_2026 = {
     1:  ("Australian Grand Prix",    "Nuevo",      "Media", 8.5, 350.0),

@@ -175,11 +175,16 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
     18. **Abu Dhabi R23 (temporada completa 23 GP), presentación web interactiva y GitHub Pages (10–11 dic 2026):**
         - **Abu Dhabi R23 incorporado:** añadido al catálogo `src/config.py` (`1-23`), corregido `prepare_piml_features` en `src/utils/surrogate.py` (para columnas `prev_*` con `NaN` al añadir rondas nuevas), extraídos `25,053` tramos a `circuits_2026_all.parquet` (`545,768` totales), evaluado PIML (`MAE 1.59 %`, `R² 0.7896`) y entrenado PPO 120k pasos: **`90.41 s/v` vs `90.27 s` real (`+0.16 %`)**, `−3.35 s/v` vs Eco, **`0` tramos sin batería** (vs `1,263` en *Equilibrado*) y **`corr_v = 0.975` / `corr_p = 0.920`** sin suavizar.
         - **Presentación web `presentacion/index.html` (12 diapositivas):** estilo F1 2026 Pit Wall dark, barra superior `BATERÍA`, animación SVG realista del monoplaza F1 2026 con motor V6 sincronizado (`1-4-2-5-3-6`) y ciclo de 4 fases (`Despliegue +750 kW` → `Solo ICE / Derating` → `Super-clipping −120 kW` → `Frenada −350 kW` cada `6.5 s`), gráfico 3D Plotly offline (`presentacion/img/pca_3d_dark.html`), gráficas dark independientes (`overview_mae_dark.png`, `abudhabi_lut_dark.png`, `abudhabi_map_dark.png` rotado horizontal, `abudhabi_lap_dark.png` sin suavizar) con lightbox zoom al clic, y notebook `presentacion/generar_graficos_presentacion.ipynb`.
-        - **GitHub Pages:** creado `.github/workflows/pages.yml` desplegando directamente `./presentacion` mediante GitHub Actions.
-  - **Estado final de entregables (11 dic 2026):**
+        - **GitHub Pages:** creado `.github/workflows/pages.yml` desplegando directamente `./presentacion` mediante GitHub Actions (`https://borjabg.github.io/F1-2026-power-unit-ml/`, enlazado en `README.md`).
+    19. **Defensa realizada y verificación integral del programa `src/` (12 dic 2026):**
+        - **Defensa ante tribunal completada** sin objeciones técnicas.
+        - **Batería de pruebas sobre `src/` (13/13 PASS):** verificadas todas las funciones de `config.py`, `utils/geometry.py`, `utils/surrogate.py`, `utils/rl_env.py` (`gymnasium.utils.env_checker.check_env` superado), `main.py` (ejecución completa 120k pasos en Bakú R15, invocación directa en Mónaco R06 250 kW, modo interactivo stdin en Abu Dhabi R23) y `cluster_pipeline_mc.joblib`.
+  - **Estado final de entregables (12 dic 2026):**
     - **Bloque A (Modelado y validación 23 GP):** ✅ COMPLETADO.
-    - **Bloque B (Estructura `src/` + `resources/img/` + `.gitignore`):** ✅ COMPLETADO.
-    - **Bloque C (`src/memoria.ipynb` + `README.md` + `presentacion/` + GitHub Pages):** ✅ COMPLETADO.
+    - **Bloque B (Estructura `src/` + `resources/img/` + `.gitignore` + verificación 13/13):** ✅ COMPLETADO.
+    - **Bloque C (`src/memoria.ipynb` + `README.md` + `presentacion/` + GitHub Pages + defensa):** ✅ COMPLETADO.
+  - **Pendientes post-entrega (mejoras de portfolio):**
+    - [ ] Subir `data/processed/circuits_2026_all.parquet` (23 GP completos) a la nube personal y añadir el enlace de descarga en GitHub (`README.md`) para que cualquiera pueda ejecutar los 23 circuitos sin regenerar la extracción de FastF1.
 - **Reglas de interacción:**
   1. **Paso a paso y sin editar sin permiso:** Avanzar de forma incremental y validada; **no escribir ni editar archivos de código directamente salvo que el usuario lo pida explícitamente**.
   1. **Buenas prácticas de Data Science:** Evitar siempre el _data leakage_ (usar `Pipeline` y `GroupKFold` cuando haya datos secuenciales/telemetría por vuelta).
