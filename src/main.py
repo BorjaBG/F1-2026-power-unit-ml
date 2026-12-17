@@ -31,7 +31,14 @@ from src.utils.surrogate import evaluate_piml, load_circuit_dataframe, load_piml
 
 
 def ask_round_number() -> int:
-    """Muestra los circuitos disponibles y pide un número de ronda por consola."""
+    """Muestra los circuitos disponibles y solicita un número de ronda por consola.
+
+    No recibe parámetros de entrada; valida que el valor introducido por el
+    usuario sea un entero existente en ``CIRCUITS_2026``.
+
+    Returns:
+        int: Número de ronda seleccionado (entre 1 y 23).
+    """
     print("\n=== F1 2026 Power Unit ML — Simulador de Mapa Motor (PPO + PIML) ===")
     for rnd, (name, role, tier, fia_lim, p_cap) in CIRCUITS_2026.items():
         print(f"  {rnd:2d} · {name:<26s} [{role:<9s} | {tier:<5s} | {fia_lim:.1f} MJ / {int(p_cap)} kW]")
@@ -43,7 +50,20 @@ def ask_round_number() -> int:
 
 
 def plot_full_lap_validation(df_c: pd.DataFrame, env_1lap, ppo_model, ev_name: str, out_path: Path):
-    """Genera y guarda la comparativa de vuelta completa REAL vs PPO (velocidad pura + P_aparente)."""
+    """Genera y guarda la comparativa de vuelta completa REAL vs PPO (velocidad pura + P_aparente).
+
+    Args:
+        df_c (pd.DataFrame): DataFrame del circuito con telemetría por micro-sector
+            (incluye ``SessionType``, ``micro_sector``, ``speed_mean`` y ``ax_mean``).
+        env_1lap: Entorno Gymnasium de 1 vuelta sobre el que se evalúa la política.
+        ppo_model: Modelo RL entrenado con método ``predict`` para inferencia determinista.
+        ev_name (str): Nombre del Gran Premio mostrado en los títulos de la gráfica.
+        out_path (Path): Ruta del archivo PNG donde se guarda la figura.
+
+    Returns:
+        tuple[float, float]: Par ``(corr_v, corr_p)`` con las correlaciones de
+            Pearson entre los perfiles reales y simulados de velocidad y potencia aparente.
+    """
     race_real = df_c[df_c["SessionType"] == "R"].groupby("micro_sector", as_index=False).agg(
         v_real=("speed_mean", "median"),
         ax_real=("ax_mean", "median"),
@@ -104,6 +124,23 @@ def plot_full_lap_validation(df_c: pd.DataFrame, env_1lap, ppo_model, ev_name: s
 
 
 def run_circuit(round_num: int, timesteps: int = RL_TIMESTEPS, save_plot: bool = True):
+    """Ejecuta el pipeline completo PIML + PPO para una ronda del calendario 2026.
+
+    Carga el modelo sustituto PIML y los datos del circuito, evalúa su precisión,
+    entrena un agente PPO en stints de ``RL_TRAIN_LAPS`` vueltas, compara su
+    rendimiento en carrera de ``RL_RACE_LAPS`` vueltas frente a las políticas
+    *Eco* y *Equilibrado* e imprime el resumen por consola.
+
+    Args:
+        round_num (int): Número de ronda del catálogo ``CIRCUITS_2026`` (1-23).
+        timesteps (int, optional): Pasos totales de entrenamiento para PPO.
+            Por defecto ``RL_TIMESTEPS``.
+        save_plot (bool, optional): Si es ``True``, guarda la gráfica de
+            validación de vuelta completa en ``OUTPUT_IMG_DIR``. Por defecto ``True``.
+
+    Examples:
+        run_circuit(round_num=15, timesteps=120_000, save_plot=False)  # doctest: +SKIP
+    """
     ev_name, role, tier, fia_lim, p_cap = CIRCUITS_2026[round_num]
     print(f"\n>>> Circuito seleccionado: R{round_num:02d} — {ev_name} ({role} · {tier} · {fia_lim} MJ / {int(p_cap)} kW)")
 
@@ -167,6 +204,12 @@ def run_circuit(round_num: int, timesteps: int = RL_TIMESTEPS, save_plot: bool =
 
 
 def main():
+    """Punto de entrada CLI del simulador de mapa motor F1 2026.
+
+    Parsea los argumentos de línea de comandos (``--round``, ``--timesteps`` y
+    ``--no-plot``), solicita la ronda interactivamente si no se proporciona una
+    válida y lanza ``run_circuit``.
+    """
     parser = argparse.ArgumentParser(description="Simulador de Mapa Motor F1 2026 (PIML + PPO)")
     parser.add_argument("--round", type=int, default=None, help="Número de ronda del calendario 2026 (1-23)")
     parser.add_argument("--timesteps", type=int, default=RL_TIMESTEPS, help="Pasos de entrenamiento PPO")

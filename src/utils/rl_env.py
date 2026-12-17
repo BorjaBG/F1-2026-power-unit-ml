@@ -35,7 +35,31 @@ def build_multilap_env(
     fuel_burn_lap: float = FUEL_BURN_LAP_KG,
     randomize_fuel: bool = False,
 ):
-    """Construye el entorno multi-vuelta FIA 2026 con el gemelo PIML 100 % causal."""
+    """Construye el entorno Gymnasium multi-vuelta FIA 2026 con el gemelo PIML causal.
+
+    Precalcula la tabla de tiempos de sector sobre una malla de velocidades
+    (50–350 km/h) usando ``piml_model`` e instancia un entorno con espacio de
+    acción discreto ``Discrete(3)`` (0: Ahorro, 1: Equilibrado, 2: Ataque).
+
+    Args:
+        df_circuit (pd.DataFrame): DataFrame del circuito con telemetría y
+            features preparadas por micro-sector.
+        piml_model: Modelo sustituto LightGBM entrenado con método ``predict``.
+        max_harvest_mj (float, optional): Límite reglamentario FIA de recuperación
+            eléctrica por vuelta en MJ. Por defecto ``8.5``.
+        max_power_kw (float, optional): Tope máximo de potencia del MGU-K en kW.
+            Por defecto ``350.0``.
+        n_laps (int, optional): Número de vueltas por episodio. Por defecto ``5``.
+        fuel_start_kg (float, optional): Carga inicial de combustible en kg cuando
+            ``randomize_fuel`` es ``False``. Por defecto ``FUEL_START_KG``.
+        fuel_burn_lap (float, optional): Consumo de combustible por vuelta en kg.
+            Por defecto ``FUEL_BURN_LAP_KG``.
+        randomize_fuel (bool, optional): Si es ``True``, inicializa el combustible
+            de forma aleatoria en ``[10, 100]`` kg en cada reinicio. Por defecto ``False``.
+
+    Returns:
+        gym.Env: Instancia configurada de ``MultiLapCircuit2026Env``.
+    """
     race_df = df_circuit[df_circuit["SessionType"] == "R"].copy()
     if len(race_df) < 500:
         race_df = df_circuit.copy()
@@ -99,7 +123,10 @@ def build_multilap_env(
         )
 
     class MultiLapCircuit2026Env(gym.Env):
+        """Entorno Gymnasium de gestión energética MGU-K multi-vuelta (FIA 2026)."""
+
         def __init__(self):
+            """Inicializa parámetros físicos, límites FIA y espacios de acción/observación."""
             super().__init__()
             self.n_sectors = n_sec
             self.n_laps = n_laps
@@ -117,6 +144,13 @@ def build_multilap_env(
             self.observation_space = spaces.Box(low=-1.0, high=2.0, shape=(9,), dtype=np.float32)
 
         def _get_obs(self):
+            """Construye el vector de observación normalizado del micro-sector actual.
+
+            Returns:
+                np.ndarray: Vector ``float32`` de 9 componentes con posición relativa,
+                    velocidad, SoC, energía recuperada, curvatura actual y futura,
+                    acelerador, indicador de frenada y combustible.
+            """
             i = min(self.sector, self.n_sectors - 1)
             return np.array(
                 [
@@ -134,6 +168,15 @@ def build_multilap_env(
             )
 
         def reset(self, seed=None, options=None):
+            """Reinicia el estado del entorno al inicio de un nuevo episodio.
+
+            Args:
+                seed (int | None, optional): Semilla aleatoria de Gymnasium.
+                options (dict | None, optional): Opciones adicionales de reinicio.
+
+            Returns:
+                tuple[np.ndarray, dict]: Observación inicial y diccionario de metadatos vacío.
+            """
             super().reset(seed=seed)
             self.sector = 0
             self.lap = 0
@@ -151,6 +194,18 @@ def build_multilap_env(
             return self._get_obs(), {}
 
         def step(self, action):
+            """Avanza la simulación un micro-sector aplicando el modo motor elegido.
+
+            Args:
+                action (int): Acción discreta (``0`` Ahorro, ``1`` Equilibrado,
+                    ``2`` Ataque).
+
+            Returns:
+                tuple[np.ndarray, float, bool, bool, dict]: Tupla estándar de
+                    Gymnasium ``(obs, reward, terminated, truncated, info)``, donde
+                    ``info`` incluye tiempos, SoC, potencia aplicada ``p_kw`` y
+                    referencia del micro-sector.
+            """
             sector_now = self.sector
             row = sec_stats.loc[self.sector]
             fuel_delta_t = ((self.fuel_kg - 50.0) * FUEL_TIME_PENALTY_S_PER_KG) / self.n_sectors
@@ -238,7 +293,26 @@ def build_multilap_env(
 
 
 def stochastic_stint_ci(lap_times, n_sims: int = 200, seed: int = 42) -> tuple[float, float, float]:
-    """Ruido estocástico estilo F1Strategist: N(0, 0.3s) + 3 % error (+1.5s) + 1 % vuelta rápida (-0.5s)."""
+    """Estima el tiempo total de stint e intervalo de confianza al 95 % con ruido Monte Carlo.
+
+    Aplica ruido estocástico estilo F1Strategist por vuelta: ``N(0, 0.3 s)``,
+    más un 3 % de probabilidad de error (``+1.5 s``) y un 1 % de vuelta rápida
+    (``-0.5 s``).
+
+    Args:
+        lap_times (Sequence[float] | np.ndarray): Tiempos base de cada vuelta en segundos.
+        n_sims (int, optional): Número de simulaciones Monte Carlo. Por defecto ``200``.
+        seed (int, optional): Semilla del generador aleatorio. Por defecto ``42``.
+
+    Returns:
+        tuple[float, float, float]: Tupla ``(media, p2_5, p97_5)`` del tiempo total
+            del stint en segundos.
+
+    Examples:
+        mean_s, lo_s, hi_s = stochastic_stint_ci([90.0] * 5, n_sims=100, seed=42)
+        lo_s < mean_s < hi_s
+        True
+    """
     rng = np.random.default_rng(seed)
     base = np.asarray(lap_times, dtype=float)
     sims = []
@@ -250,7 +324,20 @@ def stochastic_stint_ci(lap_times, n_sims: int = 200, seed: int = 42) -> tuple[f
 
 
 def eval_policy(env, policy_fn) -> dict:
-    """Evalúa una política (determinista o PPO) sobre todo el episodio del entorno."""
+    """Evalúa una política (heurística o agente RL) sobre un episodio completo.
+
+    Args:
+        env (gym.Env): Entorno Gymnasium multi-vuelta a evaluar.
+        policy_fn (Callable[[np.ndarray], int]): Función que recibe una observación
+            y devuelve la acción discreta a ejecutar.
+
+    Returns:
+        dict: Diccionario con ``total_time_s``, ``lap_times``, ``soc_by_lap``,
+            ``depleted_steps`` y ``actions``.
+
+    Examples:
+        res_eco = eval_policy(env_race, lambda _: 0)  # doctest: +SKIP
+    """
     obs, _ = env.reset()
     done = False
     actions = []

@@ -7,7 +7,19 @@ from src.config import SECTOR_LEN_M
 
 
 def mguk_limit_vec(v_kmh):
-    """Curva oficial FIA 2026 de derating del MGU-K (kW) en función de la velocidad (km/h)."""
+    """Calcula la curva oficial FIA 2026 de derating del MGU-K según la velocidad.
+
+    Args:
+        v_kmh (float | np.ndarray): Velocidad o arreglo de velocidades en km/h.
+
+    Returns:
+        np.ndarray: Límite máximo de potencia del MGU-K en kW para cada velocidad
+            (350 kW hasta 290 km/h, rampa lineal hasta 345 km/h y 0 kW por encima).
+
+    Examples:
+        mguk_limit_vec([250, 300, 345, 350]).tolist()
+        [350.0, 300.0, 0.0, 0.0]
+    """
     v = np.asarray(v_kmh, dtype=float)
     return np.select(
         [v <= 290.0, (v > 290.0) & (v < 340.0), (v >= 340.0) & (v <= 345.0)],
@@ -17,7 +29,21 @@ def mguk_limit_vec(v_kmh):
 
 
 def compute_track_geometry(ref_lap, sector_len_m: int = SECTOR_LEN_M) -> pd.DataFrame:
-    """Calcula curvatura local, curvatura a +150 m, pendiente y posición relativa desde (X, Y, Z)."""
+    """Calcula la geometría por micro-sector a partir de una vuelta de referencia.
+
+    Convierte las coordenadas ``(X, Y, Z)`` de FastF1 (décimas de metro) a metros
+    y estima la curvatura local, la curvatura media a +150 m, la pendiente y la
+    distancia relativa normalizada.
+
+    Args:
+        ref_lap: Objeto vuelta de FastF1 con método ``get_telemetry``.
+        sector_len_m (int, optional): Longitud de cada micro-sector en metros.
+            Por defecto ``SECTOR_LEN_M``.
+
+    Returns:
+        pd.DataFrame: Tabla ordenada por ``micro_sector`` con las columnas
+            ``micro_sector``, ``curvature``, ``curvature_ahead``, ``slope`` y ``rel_dist``.
+    """
     tel = ref_lap.get_telemetry()[["Distance", "X", "Y", "Z"]].dropna().copy()
     tel["micro_sector"] = (tel["Distance"] // sector_len_m).astype(int)
     geo = (
@@ -45,8 +71,21 @@ def compute_track_geometry(ref_lap, sector_len_m: int = SECTOR_LEN_M) -> pd.Data
 
 
 def add_circuit_geo_context(df: pd.DataFrame, group_col: str | None = "Round") -> pd.DataFrame:
-    """Añade las 2 features geométricas globales (Forma A, 100 % zero-shot):
-    `circuit_straight_pct` (curvatura < 0.002 rad/m) y `circuit_curv_mean`.
+    """Añade las dos features geométricas globales del circuito (Forma A, zero-shot).
+
+    Agrega ``circuit_straight_pct`` (proporción de micro-sectores con curvatura
+    inferior a ``0.002 rad/m``) y ``circuit_curv_mean`` (curvatura media).
+
+    Args:
+        df (pd.DataFrame): DataFrame con al menos las columnas ``micro_sector``
+            y ``curvature``.
+        group_col (str | None, optional): Columna identificadora de circuito para
+            agrupar cuando hay varios Grandes Premios. Si es ``None`` o solo existe
+            un valor único, se calcula sobre todo el DataFrame. Por defecto ``"Round"``.
+
+    Returns:
+        pd.DataFrame: Copia del DataFrame original con las columnas
+            ``circuit_straight_pct`` y ``circuit_curv_mean`` añadidas.
     """
     out = df.copy()
     if group_col and group_col in out.columns and out[group_col].nunique() > 1:

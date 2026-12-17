@@ -20,7 +20,19 @@ from src.utils.geometry import add_circuit_geo_context
 
 
 def load_piml_model():
-    """Carga `lgbm_surrogate_piml.joblib` desde `src/model/production/` (con fallback a `models/`)."""
+    """Carga el modelo sustituto PIML desde producción o el directorio legado.
+
+    Busca ``lgbm_surrogate_piml.joblib`` primero en ``src/model/production/`` y,
+    si no existe, hace fallback a ``models/``.
+
+    Returns:
+        tuple[Any, Path]: Par ``(modelo, ruta)`` con el objeto deserializado por
+            ``joblib`` y la ruta exacta desde la que se cargó.
+
+    Raises:
+        FileNotFoundError: Si el archivo del modelo no existe en ninguno de los
+            dos directorios.
+    """
     for base in (MODEL_PROD_DIR, LEGACY_MODELS_DIR):
         path = base / PIML_MODEL_NAME
         if path.exists():
@@ -31,7 +43,24 @@ def load_piml_model():
 
 
 def load_circuit_dataframe(round_num: int) -> pd.DataFrame:
-    """Carga los micro-sectores de una ronda desde `circuits_2026_all.parquet` o `src/data/*.csv`."""
+    """Carga los micro-sectores de una ronda desde Parquet o CSV de respaldo.
+
+    Consulta primero ``data/processed/circuits_2026_all.parquet`` y, si no está
+    disponible o no contiene la ronda, busca en ``src/data/test.csv`` y
+    ``src/data/train.csv``.
+
+    Args:
+        round_num (int): Número de ronda del calendario 2026 (1-23).
+
+    Returns:
+        pd.DataFrame: Copia del DataFrame filtrado para la ronda solicitada.
+
+    Raises:
+        FileNotFoundError: Si la ronda no se encuentra en ninguna fuente de datos.
+
+    Examples:
+        df_baku = load_circuit_dataframe(15)  # doctest: +SKIP
+    """
     if ALL_CIRCUITS_PARQUET.exists():
         df_all = pd.read_parquet(ALL_CIRCUITS_PARQUET)
         df_c = df_all[df_all["Round"] == round_num].copy()
@@ -52,7 +81,18 @@ def load_circuit_dataframe(round_num: int) -> pd.DataFrame:
 
 
 def prepare_piml_features(df_c: pd.DataFrame) -> pd.DataFrame:
-    """Construye `prev_ax`, `t_kin_prev` y el contexto geométrico global (Forma A)."""
+    """Construye las features causales y el contexto geométrico global para el PIML.
+
+    Calcula ``prev_speed``, ``prev_gear``, ``prev_mguk_limit`` y ``prev_ax`` por
+    vuelta (cuando faltan), descarta filas sin estado previo, deriva el tiempo
+    cinemático ``t_kin_prev`` y añade el contexto geométrico global (Forma A).
+
+    Args:
+        df_c (pd.DataFrame): DataFrame crudo de micro-sectores de un circuito.
+
+    Returns:
+        pd.DataFrame: Copia ordenada y filtrada lista para inferencia con ``FEAT_PIML``.
+    """
     df = df_c.sort_values(["SessionType", "Driver", "LapNumber", "micro_sector"]).copy()
     grp = df.groupby(["SessionType", "Driver", "LapNumber"])
     if "prev_speed" not in df.columns or df["prev_speed"].isna().all():
@@ -69,7 +109,18 @@ def prepare_piml_features(df_c: pd.DataFrame) -> pd.DataFrame:
 
 
 def evaluate_piml(df_c: pd.DataFrame, surrogate_piml) -> tuple[pd.DataFrame, dict]:
-    """Evalúa el gemelo digital PIML causal sobre los micro-sectores y vueltas de un circuito."""
+    """Evalúa el gemelo digital PIML causal sobre los micro-sectores y vueltas de un circuito.
+
+    Args:
+        df_c (pd.DataFrame): DataFrame del circuito con tiempos reales por micro-sector.
+        surrogate_piml: Modelo sustituto entrenado con método ``predict``.
+
+    Returns:
+        tuple[pd.DataFrame, dict]: Par ``(df, metrics)``, donde ``df`` incluye la
+            columna ``y_pred_piml`` y ``metrics`` recoge ``n_sectors``, ``n_laps``,
+            ``rmse_sector_s``, ``mae_sector_s``, ``r2_sector``, ``mae_lap_s`` y
+            ``lap_err_pct``.
+    """
     df = prepare_piml_features(df_c)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
