@@ -127,8 +127,20 @@ F1-2026-power-unit-ml/
 pip install -r requirements.txt
 ```
 
-### 2. Ejecutar la simulación desde consola
-El script muestra los 22 circuitos de 2026, solicita el número de ronda por consola (`1-22`), evalúa el gemelo PIML, entrena PPO (50 vueltas) y guarda la gráfica de vuelta completa en `resources/img/`:
+### 2. Descargar el dataset completo de los 23 GP (opcional, sin F1TV)
+El repositorio ya incluye `src/data/train.csv` y `src/data/test.csv`, lo que permite ejecutar directamente los **10 circuitos del split oficial** (`R03, R05, R06, R07, R09, R10, R11, R13, R15, R17`) sin descargar nada más ni tener cuenta de F1TV.
+
+Para simular **cualquiera de los 23 Grandes Premios de 2026** (incluidos Losail R22, Abu Dhabi R23, Las Vegas R21, etc.) **sin necesidad de credenciales de F1TV**, descarga el archivo procesado `circuits_2026_all.parquet` (~24,2 MB, `545,768` micro-sectores) y colócalo en `data/processed/circuits_2026_all.parquet`:
+
+- **Descarga desde navegador (Google Drive):** [circuits_2026_all.parquet](https://drive.google.com/file/d/1mzleWPeq-9FHxUW_72eddNPuZYoNVRTB/view?usp=drive_link)
+- **Descarga directa desde terminal:**
+```bash
+mkdir -p data/processed
+curl -L "https://drive.google.com/uc?export=download&id=1mzleWPeq-9FHxUW_72eddNPuZYoNVRTB" -o data/processed/circuits_2026_all.parquet
+```
+
+### 3. Ejecutar la simulación desde consola
+El script carga automáticamente `data/processed/circuits_2026_all.parquet` (con respaldo en `src/data/*.csv` si no está presente), muestra los 23 circuitos de 2026, solicita el número de ronda por consola (`1-23`), evalúa el gemelo PIML, entrena PPO (50 vueltas) y guarda la gráfica de vuelta completa en `resources/img/` sin requerir FastF1 ni F1TV:
 ```bash
 python -m src.main
 ```
@@ -137,9 +149,9 @@ También puede lanzarse directamente sobre una ronda concreta:
 python -m src.main --round 15
 ```
 
-### 3. Notebooks interactivos
+### 4. Notebooks interactivos
 * **`src/notebooks/final.ipynb`**: entrenamiento completo, EDA, clustering 3D interactivo (Plotly), ablación anti-*leakage*, validación *zero-shot* en Losail y mapas `(X, Y)`.
-* **`src/notebooks/predict_circuit.ipynb`**: selector de cualquiera de los 22 GP, comparativa de Tráfico 30 % + Modo *Override* y validación de vuelta completa real vs PPO.
+* **`src/notebooks/predict_circuit.ipynb`**: selector de cualquiera de los 23 GP, comparativa de Tráfico 30 % + Modo *Override* y validación de vuelta completa real vs PPO.
 
 ---
 
