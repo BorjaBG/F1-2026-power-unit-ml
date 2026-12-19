@@ -34,12 +34,14 @@ def build_multilap_env(
     fuel_start_kg: float = FUEL_START_KG,
     fuel_burn_lap: float = FUEL_BURN_LAP_KG,
     randomize_fuel: bool = False,
+    action_mode: str = "discrete",
+    proportional_braking: bool = False,
 ):
     """Construye el entorno Gymnasium multi-vuelta FIA 2026 con el gemelo PIML causal.
 
     Precalcula la tabla de tiempos de sector sobre una malla de velocidades
     (50–350 km/h) usando ``piml_model`` e instancia un entorno con espacio de
-    acción discreto ``Discrete(3)`` (0: Ahorro, 1: Equilibrado, 2: Ataque).
+    acción discreto ``Discrete(3)`` o continuo ``Box([-1, 1])``.
 
     Args:
         df_circuit (pd.DataFrame): DataFrame del circuito con telemetría y
@@ -56,10 +58,23 @@ def build_multilap_env(
             Por defecto ``FUEL_BURN_LAP_KG``.
         randomize_fuel (bool, optional): Si es ``True``, inicializa el combustible
             de forma aleatoria en ``[10, 100]`` kg en cada reinicio. Por defecto ``False``.
+        action_mode (str, optional): Espacio de acciones: ``"discrete"`` para
+            ``Discrete(3)`` o ``"continuous"`` para ``Box([-1, 1])``. Por defecto
+            ``"discrete"``.
+        proportional_braking (bool, optional): Si es ``True``, escala la frenada
+            regenerativa según ``brake_pct`` y la potencia cinética disponible
+            (*trail braking*); si es ``False``, aplica ``BRAKE_HARVEST_KW`` planos.
+            Por defecto ``False``.
 
     Returns:
         gym.Env: Instancia configurada de ``MultiLapCircuit2026Env``.
+
+    Raises:
+        ValueError: Si ``action_mode`` no es ``"discrete"`` ni ``"continuous"``.
     """
+    if action_mode not in ("discrete", "continuous"):
+        raise ValueError(f"action_mode no soportado: {action_mode!r}. Usa 'discrete' o 'continuous'.")
+
     race_df = df_circuit[df_circuit["SessionType"] == "R"].copy()
     if len(race_df) < 500:
         race_df = df_circuit.copy()
@@ -71,6 +86,7 @@ def build_multilap_env(
             speed_mean=("speed_mean", "median"),
             gear_mean=("gear_mean", "median"),
             prev_ax=("prev_ax", "median"),
+            ax_mean=("ax_mean", "median"),
             curvature=("curvature", "median"),
             curvature_ahead=("curvature_ahead", "median"),
             slope=("slope", "median"),
@@ -134,13 +150,19 @@ def build_multilap_env(
             self.fuel_start_kg = fuel_start_kg
             self.fuel_burn_lap = fuel_burn_lap
             self.randomize_fuel = randomize_fuel
+            self.action_mode = action_mode
+            self.proportional_braking = proportional_braking
             self.soc_max_mj = SOC_MAX_MJ
             self.soc_init_mj = SOC_INIT_MJ
             self.soc_target_mj = SOC_TARGET_MJ
             self.max_harvest_lap_mj = max_harvest_mj
             self.max_power_kw = max_power_kw
             self.micro_sectors = sec_stats["micro_sector"].to_numpy(dtype=int)
-            self.action_space = spaces.Discrete(3)
+            self.action_space = (
+                spaces.Box(low=-1.0, high=1.0, shape=(1,), dtype=np.float32)
+                if action_mode == "continuous"
+                else spaces.Discrete(3)
+            )
             self.observation_space = spaces.Box(low=-1.0, high=2.0, shape=(9,), dtype=np.float32)
 
         def _get_obs(self):
@@ -197,8 +219,9 @@ def build_multilap_env(
             """Avanza la simulación un micro-sector aplicando el modo motor elegido.
 
             Args:
-                action (int): Acción discreta (``0`` Ahorro, ``1`` Equilibrado,
-                    ``2`` Ataque).
+                action (int | np.ndarray): Acción discreta (``0`` Ahorro,
+                    ``1`` Equilibrado, ``2`` Ataque) o continua en ``[-1, 1]``
+                    según ``self.action_mode``.
 
             Returns:
                 tuple[np.ndarray, float, bool, bool, dict]: Tupla estándar de
@@ -219,7 +242,20 @@ def build_multilap_env(
             depleted = False
 
             if is_braking:
-                p_kw = BRAKE_HARVEST_KW
+                if self.proportional_braking:
+                    p_kin_brake_kw = (car_mass * v_ms * max(0.0, -float(row["ax_mean"]))) / 1000.0
+                    p_avail_kw = min(abs(BRAKE_HARVEST_KW) * float(row["brake_pct"]), 0.40 * p_kin_brake_kw)
+                    p_kw = -min(abs(BRAKE_HARVEST_KW), p_avail_kw)
+                else:
+                    p_kw = BRAKE_HARVEST_KW
+            elif self.action_mode == "continuous":
+                a = float(np.clip(np.asarray(action, dtype=np.float32).reshape(-1)[0], -1.0, 1.0))
+                if not is_full_gas:
+                    p_kw = 0.15 * p_max_kw * max(0.0, (a - 0.5) * 2.0)
+                elif a >= 0.0:
+                    p_kw = a * p_max_kw
+                else:
+                    p_kw = (-a) * SUPER_CLIPPING_KW if self.speed_kmh > SUPER_CLIPPING_SPEED_KMH else 0.0
             elif not is_full_gas:
                 p_kw = 0.15 * p_max_kw if action == 2 else 0.0
             else:
@@ -324,32 +360,42 @@ def stochastic_stint_ci(lap_times, n_sims: int = 200, seed: int = 42) -> tuple[f
 
 
 def eval_policy(env, policy_fn) -> dict:
-    """Evalúa una política (heurística o agente RL) sobre un episodio completo.
+    """Evalúa una política discreta o continua sobre un episodio completo.
 
     Args:
-        env (gym.Env): Entorno Gymnasium multi-vuelta a evaluar.
-        policy_fn (Callable[[np.ndarray], int]): Función que recibe una observación
-            y devuelve la acción discreta a ejecutar.
+        env (gym.Env): Entorno Gymnasium multi-vuelta a evaluar (``Discrete`` o ``Box``).
+        policy_fn (Callable): Función que recibe una observación y devuelve la
+            acción a ejecutar.
 
     Returns:
         dict: Diccionario con ``total_time_s``, ``lap_times``, ``soc_by_lap``,
-            ``depleted_steps`` y ``actions``.
+            ``depleted_steps``, ``actions``, ``p_kw_steps`` y ``smoothness_kw``.
 
     Examples:
-        res_eco = eval_policy(env_race, lambda _: 0)  # doctest: +SKIP
+        >>> res_eco = eval_policy(env_race, lambda _: 0)  # doctest: +SKIP
     """
     obs, _ = env.reset()
     done = False
-    actions = []
+    is_box = isinstance(env.action_space, spaces.Box)
+    actions, p_kw_steps = [], []
     info = {}
     while not done:
-        act = int(policy_fn(obs))
-        actions.append(act)
+        raw_act = policy_fn(obs)
+        if is_box:
+            act = np.asarray(raw_act, dtype=np.float32).reshape(env.action_space.shape)
+            actions.append(float(act[0]))
+        else:
+            act = int(raw_act)
+            actions.append(act)
         obs, _, done, _, info = env.step(act)
+        p_kw_steps.append(info["p_kw"])
+    p_arr = np.asarray(p_kw_steps, dtype=float)
     return {
         "total_time_s": info["total_time_s"],
         "lap_times": info["lap_times"],
         "soc_by_lap": info["soc_by_lap"],
         "depleted_steps": env.depleted_steps,
         "actions": actions,
+        "p_kw_steps": p_kw_steps,
+        "smoothness_kw": float(np.mean(np.abs(np.diff(p_arr)))) if len(p_arr) > 1 else 0.0,
     }

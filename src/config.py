@@ -43,6 +43,38 @@ RL_TRAIN_LAPS = 5
 RL_RACE_LAPS = 50
 RL_TIMESTEPS = 120_000
 
+# Configuración RL continuo (Box([-1, 1]) + frenada regenerativa proporcional)
+RL_DEFAULT_ALGO = "sac"
+RL_PROPORTIONAL_BRAKING = True
+RL_CONTINUOUS_TIMESTEPS = 60_000
+RL_SAC_DEFAULTS = {
+    "net_arch": [256, 256],
+    "gamma": 0.995,
+    "lr_start": 4e-4,
+    "lr_end": 5e-5,
+    "batch_size": 256,
+    "tau": 0.005,
+    "learning_starts": 2_000,
+    "train_freq": 2,
+    "gradient_steps": 2,
+    "ent_coef": "auto",
+    "target_entropy": "auto",
+}
+RL_TD3_DEFAULTS = {
+    "net_arch": [256, 256],
+    "gamma": 0.995,
+    "lr_start": 4e-4,
+    "lr_end": 5e-5,
+    "batch_size": 256,
+    "tau": 0.005,
+    "learning_starts": 2_000,
+    "train_freq": 2,
+    "gradient_steps": 2,
+    "policy_delay": 2,
+    "action_noise_sigma": 0.20,
+    "target_policy_noise": 0.15,
+}
+
 # Features oficiales del Gemelo Digital PIML 100 % causal (sin cluster/clipping/override)
 NUM_COLS_PIML = [
     "prev_speed",

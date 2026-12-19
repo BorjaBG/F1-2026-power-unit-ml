@@ -102,15 +102,17 @@ F1-2026-power-unit-ml/
 │   │   │   └── cluster_pipeline_mc.joblib    # Pipeline oficial Fase 1 (PCA + KMeans)
 │   │   └── ...                               # Modelos de iteraciones previas
 │   ├── notebooks/
-│   │   ├── final.ipynb               # Pipeline completo Multi-Circuito (Fases 1, 2 y 3)
-│   │   └── predict_circuit.ipynb     # Simulador interactivo para cualquiera de los 22 GP
+│   │   ├── final.ipynb                    # Pipeline completo Multi-Circuito (Fases 1, 2 y 3)
+│   │   ├── predict_circuit.ipynb          # Simulador interactivo para cualquiera de los 23 GP
+│   │   ├── experiment_continuous_rl.ipynb # Experimento RL continuo (SAC/TD3/PPO + trail braking)
+│   │   └── archive/                       # Iteraciones históricas / PoC iniciales (part 1..4)
 │   ├── utils/
-│   │   ├── geometry.py               # Curva FIA derating, geometría (X,Y,Z) y Forma A
-│   │   ├── surrogate.py              # Carga y evaluación del gemelo digital PIML
-│   │   └── rl_env.py                 # Entorno MultiLapCircuit2026Env (Gymnasium) + CI 95 %
-│   ├── config.py                     # Catálogo 22 GP, constantes FIA 2026 y rutas
-│   ├── main.py                       # Script ejecutable por consola (selección de circuito)
-│   └── memoria.ipynb                 # Memoria técnica del proyecto (6 secciones)
+│   │   ├── geometry.py                    # Curva FIA derating, geometría (X,Y,Z) y Forma A
+│   │   ├── surrogate.py                   # Carga y evaluación del gemelo digital PIML
+│   │   └── rl_env.py                      # Entorno MultiLapCircuit2026Env (discreto/continuo) + CI 95 %
+│   ├── config.py                          # Catálogo 23 GP, constantes FIA 2026 e hiperparámetros RL
+│   ├── main.py                            # Script CLI (SAC continuo por defecto, TD3, PPO)
+│   └── memoria.ipynb                      # Memoria técnica del proyecto (6 secciones)
 ├── resources/
 │   └── img/                          # Figuras de alta resolución para README y presentación
 ├── requirements.txt
@@ -140,22 +142,31 @@ curl -L "https://drive.google.com/uc?export=download&id=1mzleWPeq-9FHxUW_72eddNP
 ```
 
 ### 3. Ejecutar la simulación desde consola
-El script carga automáticamente `data/processed/circuits_2026_all.parquet` (con respaldo en `src/data/*.csv` si no está presente), muestra los 23 circuitos de 2026, solicita el número de ronda por consola (`1-23`), evalúa el gemelo PIML, entrena PPO (50 vueltas) y guarda la gráfica de vuelta completa en `resources/img/` sin requerir FastF1 ni F1TV:
+El script carga automáticamente `data/processed/circuits_2026_all.parquet` (con respaldo en `src/data/*.csv` si no está presente), muestra los 23 circuitos de 2026, solicita el número de ronda por consola (`1-23`), evalúa el gemelo PIML, entrena el agente RL (por defecto **SAC continuo** `Box([-1, 1])` a `60,000` pasos con **frenada regenerativa proporcional**) y guarda la gráfica de vuelta completa en `resources/img/` sin requerir FastF1 ni F1TV:
 ```bash
 python -m src.main
 ```
-También puede lanzarse directamente sobre una ronda concreta:
+Ejemplos con parámetros CLI (`--round`, `--algo {sac,td3,ppo_cont,ppo}`, `--timesteps`, `--flat-braking`, `--no-plot`):
 ```bash
+# SAC continuo (60k pasos) + frenada proporcional en Bakú (R15)
 python -m src.main --round 15
+
+# PPO discreto original (120k pasos, -350 kW planos en frenada)
+python -m src.main --round 15 --algo ppo
+
+# SAC continuo comparando con frenada plana (-350 kW)
+python -m src.main --round 15 --algo sac --flat-braking
 ```
 
 ### 4. Notebooks interactivos
 * **`src/notebooks/final.ipynb`**: entrenamiento completo, EDA, clustering 3D interactivo (Plotly), ablación anti-*leakage*, validación *zero-shot* en Losail y mapas `(X, Y)`.
 * **`src/notebooks/predict_circuit.ipynb`**: selector de cualquiera de los 23 GP, comparativa de Tráfico 30 % + Modo *Override* y validación de vuelta completa real vs PPO.
+* **`src/notebooks/experiment_continuous_rl.ipynb`**: estudio comparativo de control continuo (`SAC` vs `TD3` vs `PPO`), frenada regenerativa proporcional (*trail braking*), sandbox de hiperparámetros y validación física contra telemetría real.
 
 ---
 
 ## Limitaciones Honestas y Futuros Pasos
 
-* **Limitaciones actuales:** aire limpio sin degradación térmica de neumáticos; espacio de acciones discretizado en 3 niveles (`0` Ahorro/*Super-clipping*, `1` 50 %, `2` 100 %); amortiguación `0.7 / 0.3` de la velocidad de entrada entre micro-sectores para garantizar estabilidad en 50 vueltas; y R11 Hungría como único outlier (`-10.69 %`) por irregularidades de tráfico/telemetría en carrera.
-* **Futuros pasos:** control continuo de potencia (`[-350, +350] kW`) mediante **SAC / TD3**; inyección estocástica de **Safety Car / VSC** y tráfico real (matriz de riesgo por circuito); y filtrado adaptativo de vueltas limpias con regresión **Theil-Sen + IQR**.
+* **Mejoras post-presentación ya integradas:** control continuo de potencia (`Box([-1, 1])`) mediante **SAC / TD3 / PPO continuo** y **frenada regenerativa proporcional (*trail braking*)** integrados en `src/` (`--algo sac` por defecto, `0` pasos sin batería en los circuitos de validación).
+* **Limitaciones actuales:** aire limpio sin degradación térmica de neumáticos; amortiguación `0.7 / 0.3` de la velocidad de entrada entre micro-sectores para garantizar estabilidad en 50 vueltas; y R11 Hungría como único outlier (`-10.69 %`) por irregularidades de tráfico/telemetría en carrera.
+* **Futuros pasos:** inyección estocástica de **Safety Car / VSC** y tráfico real (matriz de riesgo por circuito); modelado de condiciones de lluvia (`INTERMEDIATE/WET`); vueltas oficiales por GP (~305 km); y filtrado adaptativo de vueltas limpias con regresión **Theil-Sen + IQR**.
