@@ -75,29 +75,37 @@ def build_multilap_env(
     if action_mode not in ("discrete", "continuous"):
         raise ValueError(f"action_mode no soportado: {action_mode!r}. Usa 'discrete' o 'continuous'.")
 
-    race_df = df_circuit[df_circuit["SessionType"] == "R"].copy()
-    if len(race_df) < 500:
-        race_df = df_circuit.copy()
-
-    sec_stats = (
-        race_df.groupby("micro_sector", as_index=False)
-        .agg(
-            n=("sector_time_s", "count"),
-            speed_mean=("speed_mean", "median"),
-            gear_mean=("gear_mean", "median"),
-            prev_ax=("prev_ax", "median"),
-            ax_mean=("ax_mean", "median"),
-            curvature=("curvature", "median"),
-            curvature_ahead=("curvature_ahead", "median"),
-            slope=("slope", "median"),
-            rel_dist=("rel_dist", "median"),
-            throttle_mean=("throttle_mean", "median"),
-            brake_pct=("brake_pct", "median"),
+    def _agg_sectors(df_sub: pd.DataFrame) -> pd.DataFrame:
+        return (
+            df_sub.groupby("micro_sector", as_index=False)
+            .agg(
+                n=("sector_time_s", "count"),
+                speed_mean=("speed_mean", "median"),
+                gear_mean=("gear_mean", "median"),
+                prev_ax=("prev_ax", "median"),
+                ax_mean=("ax_mean", "median"),
+                curvature=("curvature", "median"),
+                curvature_ahead=("curvature_ahead", "median"),
+                slope=("slope", "median"),
+                rel_dist=("rel_dist", "median"),
+                throttle_mean=("throttle_mean", "median"),
+                brake_pct=("brake_pct", "median"),
+            )
+            .query("n >= 3")
+            .sort_values("micro_sector")
+            .reset_index(drop=True)
         )
-        .query("n >= 3")
-        .sort_values("micro_sector")
-        .reset_index(drop=True)
-    )
+
+    race_df = df_circuit[df_circuit["SessionType"] == "R"].copy()
+    sec_stats = _agg_sectors(race_df) if len(race_df) >= 500 else pd.DataFrame()
+    # Fallback a Q (o dataset completo) si R es escasa o tiene telemetría degradada (p. ej. R11 Hungría)
+    if (
+        sec_stats.empty
+        or float(sec_stats["ax_mean"].min()) > -1.0
+        or float((sec_stats["brake_pct"] > 0.25).mean()) > 0.50
+    ):
+        q_df = df_circuit[df_circuit["SessionType"] == "Q"].copy()
+        sec_stats = _agg_sectors(q_df if len(q_df) >= 500 else df_circuit)
 
     n_sec = len(sec_stats)
     speed_grid = np.arange(50.0, 355.0, 5.0)
