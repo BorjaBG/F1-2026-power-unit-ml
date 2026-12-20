@@ -8,7 +8,6 @@ import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
 import pandas as pd
-from stable_baselines3 import SAC
 
 from src.config import (
     ALL_CIRCUITS_PARQUET,
@@ -34,10 +33,44 @@ from src.utils.geometry import mguk_limit_vec
 from src.utils.surrogate import load_circuit_dataframe, prepare_piml_features
 
 MULTICIRCUIT_MODEL_CANDIDATES = (
+    MODEL_PROD_DIR / "sac_multicircuit_2026_actor.npz",
     MODEL_PROD_DIR / "sac_multicircuit_2026.zip",
     LEGACY_MODELS_DIR / "sac_multicircuit_7train.zip",
     LEGACY_MODELS_DIR / "sac_multicircuit_v1.zip",
 )
+
+
+class NumpySACActor:
+    """Actor determinista de SAC ejecutado en NumPy puro (sin PyTorch en inferencia)."""
+
+    def __init__(self, npz_path: Path):
+        """Carga matrices de pesos y sesgos del actor desde un archivo ``.npz``.
+
+        Args:
+            npz_path (Path): Ruta al archivo ``.npz`` con pesos del actor SAC.
+        """
+        data = np.load(npz_path)
+        self.n_hidden = int(data["n_hidden"][0])
+        self.weights = [data[f"W{k}"].T.astype(np.float32) for k in range(self.n_hidden)]
+        self.biases = [data[f"b{k}"].astype(np.float32) for k in range(self.n_hidden)]
+        self.w_mu = data["W_mu"].T.astype(np.float32)
+        self.b_mu = data["b_mu"].astype(np.float32)
+
+    def predict(self, obs: np.ndarray, deterministic: bool = True):
+        """Calcula la acción continua determinista ``[-1, 1]`` en NumPy puro.
+
+        Args:
+            obs (np.ndarray): Vector de observación de 15 componentes.
+            deterministic (bool, optional): Mantenido por compatibilidad con SB3.
+
+        Returns:
+            tuple[np.ndarray, None]: Par ``(acción, None)`` idéntico a ``SAC.predict``.
+        """
+        x = np.asarray(obs, dtype=np.float32)
+        for w, b in zip(self.weights, self.biases):
+            x = np.maximum(0.0, x @ w + b)
+        action = np.tanh(x @ self.w_mu + self.b_mu).astype(np.float32)
+        return action, None
 
 PARQUET_PUBLIC_URL = (
     "https://drive.google.com/uc?export=download&id=1mzleWPeq-9FHxUW_72eddNPuZYoNVRTB"
@@ -84,6 +117,10 @@ def load_multicircuit_model(model_path: str | Path | None = None):
     candidates = [Path(model_path)] if model_path is not None else list(MULTICIRCUIT_MODEL_CANDIDATES)
     for path in candidates:
         if path.exists():
+            if path.suffix == ".npz":
+                return NumpySACActor(path), path
+            from stable_baselines3 import SAC
+
             return SAC.load(path, device="cpu"), path
     searched = ", ".join(str(p) for p in candidates)
     raise FileNotFoundError(f"No se encontró modelo SAC multi-circuito en: {searched}")
@@ -547,7 +584,7 @@ class MultiCircuit2026Env(gym.Env):
         )
 
 
-def eval_mc_policy(env: MultiCircuit2026Env, model: SAC | None = None, fixed_action: float | None = None) -> dict:
+def eval_mc_policy(env: MultiCircuit2026Env, model=None, fixed_action: float | None = None) -> dict:
     """Evalúa una política determinista (modelo SAC o acción fija) en un episodio completo.
 
     Args:
