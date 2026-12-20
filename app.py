@@ -1,6 +1,12 @@
 """Aplicación interactiva Streamlit del simulador F1 2026 (PIML + RL Multi-Circuito)."""
 
 import json
+import os
+
+# Evita conflictos de hilos OpenMP entre PyTorch y LightGBM en contenedores Linux
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
 
 import numpy as np
 import pandas as pd
