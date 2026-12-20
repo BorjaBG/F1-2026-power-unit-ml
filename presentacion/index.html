@@ -70,6 +70,35 @@
       letter-spacing: 0.08em;
     }
 
+    .hud-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .hud-sim-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 6px;
+      background: rgba(225, 6, 0, 0.16);
+      border: 1px solid rgba(225, 6, 0, 0.75);
+      color: var(--text-main);
+      text-decoration: none;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      transition: background 0.2s, transform 0.15s;
+    }
+
+    .hud-sim-btn:hover {
+      background: var(--f1-red);
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+
     .hud-center {
       display: flex;
       align-items: center;
@@ -634,7 +663,12 @@
         <span id="slideCounter" style="color: var(--text-main); margin-left: 4px;">01 / 12</span>
       </div>
     </div>
-    <div class="hud-clock">TIME <span id="clock">00:00:00</span></div>
+    <div class="hud-right">
+      <a class="hud-sim-btn" href="https://f1-2026-pu-ml.streamlit.app/" target="_blank" rel="noopener noreferrer">
+        SIMULADOR EN VIVO ↗
+      </a>
+      <div class="hud-clock">TIME <span id="clock">00:00:00</span></div>
+    </div>
   </header>
 
   <main class="deck">
@@ -650,7 +684,10 @@
       </p>
       <div class="hero-meta">
         <div class="pill-info"><strong>Datos:</strong> Telemetría oficial FastF1 2026</div>
-        <div class="pill-info"><strong>Pipeline:</strong> PCA/K-Means + LightGBM PIML + PPO (Gymnasium)</div>
+        <div class="pill-info"><strong>Pipeline:</strong> PCA/K-Means + LightGBM PIML + SAC/PPO (Gymnasium)</div>
+        <a class="hud-sim-btn" href="https://f1-2026-pu-ml.streamlit.app/" target="_blank" rel="noopener noreferrer" style="padding: 8px 16px; font-size: 0.85rem;">
+          PROBAR SIMULADOR INTERACTIVO ↗
+        </a>
       </div>
     </section>
 

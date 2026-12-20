@@ -2,14 +2,16 @@
 
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![LightGBM](https://img.shields.io/badge/LightGBM-PIML_Causal-2ECC71)
-![RL](https://img.shields.io/badge/RL-PPO_Stable--Baselines3-FF6F00)
+![RL](https://img.shields.io/badge/RL-SAC_%2F_PPO_Stable--Baselines3-FF6F00)
 ![FastF1](https://img.shields.io/badge/Data-FastF1_2026_Telemetry-E10600)
 [![Presentación](https://img.shields.io/badge/Presentaci%C3%B3n-GitHub_Pages-0A0D12?logo=githubpages&logoColor=white)](https://borjabg.github.io/F1-2026-power-unit-ml/)
+[![Simulador en vivo](https://img.shields.io/badge/Simulador_en_vivo-Streamlit-E10600?logo=streamlit&logoColor=white)](https://f1-2026-pu-ml.streamlit.app/)
 
-Sistema *end-to-end* de Machine Learning y Aprendizaje por Refuerzo para analizar, modelar y optimizar la **gestión energética de las Unidades de Potencia de Fórmula 1 bajo el reglamento técnico FIA 2026** sobre los **22 Grandes Premios del calendario**.
+Sistema *end-to-end* de Machine Learning y Aprendizaje por Refuerzo para analizar, modelar y optimizar la **gestión energética de las Unidades de Potencia de Fórmula 1 bajo el reglamento técnico FIA 2026** sobre los **23 Grandes Premios del calendario**.
 
 > **Autor:** Borja (`BorjaBG`) · Proyecto Individual de Machine Learning (Bootcamp Data Science).  
-> **Presentación interactiva:** [Ver presentación en GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)
+> **Presentación interactiva:** [Ver presentación en GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)  
+> **Simulador interactivo en vivo:** [Abrir Simulador Pit-Wall en Streamlit](https://f1-2026-pu-ml.streamlit.app/)
 
 ---
 
@@ -92,30 +94,40 @@ El modelo se entrena **únicamente con 7 circuitos en seco** (`Monza, Spa, Barce
 
 ```text
 F1-2026-power-unit-ml/
+├── .streamlit/
+│   └── config.toml                   # Tema oscuro oficial Pit-Wall F1 2026
+├── app.py                            # App web interactiva Streamlit (23 GP, What-if, animación PU)
 ├── src/
 │   ├── data/
 │   │   ├── train.csv                 # 7 circuitos Train (173,533 micro-sectores)
-│   │   └── test.csv                  # 3 circuitos Test jamás vistos (61,985 micro-sectores)
+│   │   ├── test.csv                  # 3 circuitos Test jamás vistos (61,985 micro-sectores)
+│   │   └── circuit_maps_2026.json    # Coordenadas (X, Y) reales de los 23 circuitos (73 KB)
 │   ├── model/
 │   │   ├── production/
-│   │   │   ├── lgbm_surrogate_piml.joblib    # Modelo oficial PIML 100 % causal
-│   │   │   └── cluster_pipeline_mc.joblib    # Pipeline oficial Fase 1 (PCA + KMeans)
-│   │   └── ...                               # Modelos de iteraciones previas
+│   │   │   ├── lgbm_surrogate_piml.joblib        # Modelo oficial PIML 100 % causal
+│   │   │   ├── cluster_pipeline_mc.joblib        # Pipeline oficial Fase 1 (PCA + KMeans)
+│   │   │   ├── sac_multicircuit_2026_actor.npz   # Actor SAC generalista en NumPy puro (257 KB)
+│   │   │   └── sac_multicircuit_2026.zip         # Agente SAC generalista completo (SB3)
+│   │   └── ...                                   # Modelos de iteraciones previas
 │   ├── notebooks/
-│   │   ├── final.ipynb                    # Pipeline completo Multi-Circuito (Fases 1, 2 y 3)
-│   │   ├── predict_circuit.ipynb          # Simulador interactivo para cualquiera de los 23 GP
-│   │   ├── experiment_continuous_rl.ipynb # Experimento RL continuo (SAC/TD3/PPO + trail braking)
-│   │   └── archive/                       # Iteraciones históricas / PoC iniciales (part 1..4)
+│   │   ├── final.ipynb                      # Pipeline completo Multi-Circuito (Fases 1, 2 y 3)
+│   │   ├── predict_circuit.ipynb            # Simulador interactivo para cualquiera de los 23 GP
+│   │   ├── experiment_continuous_rl.ipynb   # Experimento RL continuo (SAC/TD3/PPO + trail braking)
+│   │   ├── experiment_multicircuit_rl.ipynb # Experimento agente SAC generalista (7 Train -> 16 Zero-Shot)
+│   │   └── archive/                         # Iteraciones históricas / PoC iniciales (part 1..4)
 │   ├── utils/
-│   │   ├── geometry.py                    # Curva FIA derating, geometría (X,Y,Z) y Forma A
-│   │   ├── surrogate.py                   # Carga y evaluación del gemelo digital PIML
-│   │   └── rl_env.py                      # Entorno MultiLapCircuit2026Env (discreto/continuo) + CI 95 %
-│   ├── config.py                          # Catálogo 23 GP, constantes FIA 2026 e hiperparámetros RL
-│   ├── main.py                            # Script CLI (SAC continuo por defecto, TD3, PPO)
-│   └── memoria.ipynb                      # Memoria técnica del proyecto (6 secciones)
+│   │   ├── geometry.py                      # Curva FIA derating, geometría (X,Y,Z) y Forma A
+│   │   ├── surrogate.py                     # Carga y evaluación del gemelo digital PIML
+│   │   ├── rl_env.py                        # Entorno MultiLapCircuit2026Env (discreto/continuo) + CI 95 %
+│   │   ├── multicircuit_rl.py               # Entorno multi-circuito (15 obs con lookahead) + NumpySACActor
+│   │   └── pu_widget.py                     # Reproductor SVG animado del monoplaza + mapa 2D en vivo
+│   ├── config.py                            # Catálogo 23 GP, constantes FIA 2026 e hiperparámetros RL
+│   ├── main.py                              # Script CLI (SAC continuo por defecto, TD3, PPO)
+│   └── memoria.ipynb                        # Memoria técnica del proyecto (6 secciones)
 ├── resources/
 │   └── img/                          # Figuras de alta resolución para README y presentación
-├── requirements.txt
+├── requirements.txt                  # Dependencias de producción / Streamlit Cloud (sin PyTorch)
+├── requirements-dev.txt              # Dependencias de entrenamiento RL, notebooks y FastF1
 ├── .env.example
 └── README.md
 ```
@@ -158,15 +170,25 @@ python -m src.main --round 15 --algo ppo
 python -m src.main --round 15 --algo sac --flat-braking
 ```
 
-### 4. Notebooks interactivos
+### 4. Simulador interactivo web (Streamlit)
+La aplicación web despliega un **único agente SAC generalista** (entrenado estrictamente en los mismos 7 circuitos `TRAIN_ROUNDS` del PIML y evaluado *zero-shot* en los otros 16 GP, con inferencia en NumPy puro de `257 KB`), permitiendo explorar los **23 Grandes Premios**, escenarios *What-if* reglamentarios, la animación en vivo de la Unidad de Potencia 2026 sobre el mapa real del circuito y la validación frente a F1 real:
+
+- **Versión pública online:** [https://f1-2026-pu-ml.streamlit.app/](https://f1-2026-pu-ml.streamlit.app/)
+- **Ejecución local:**
+```bash
+streamlit run app.py
+```
+
+### 5. Notebooks interactivos
 * **`src/notebooks/final.ipynb`**: entrenamiento completo, EDA, clustering 3D interactivo (Plotly), ablación anti-*leakage*, validación *zero-shot* en Losail y mapas `(X, Y)`.
 * **`src/notebooks/predict_circuit.ipynb`**: selector de cualquiera de los 23 GP, comparativa de Tráfico 30 % + Modo *Override* y validación de vuelta completa real vs PPO.
 * **`src/notebooks/experiment_continuous_rl.ipynb`**: estudio comparativo de control continuo (`SAC` vs `TD3` vs `PPO`), frenada regenerativa proporcional (*trail braking*), sandbox de hiperparámetros y validación física contra telemetría real.
+* **`src/notebooks/experiment_multicircuit_rl.ipynb`**: entrenamiento y validación *zero-shot* del agente SAC generalista multi-circuito (15 observaciones con *lookahead* + contexto FIA).
 
 ---
 
 ## Limitaciones Honestas y Futuros Pasos
 
-* **Mejoras post-presentación ya integradas:** control continuo de potencia (`Box([-1, 1])`) mediante **SAC / TD3 / PPO continuo** y **frenada regenerativa proporcional (*trail braking*)** integrados en `src/` (`--algo sac` por defecto, `0` pasos sin batería en los circuitos de validación).
-* **Limitaciones actuales:** aire limpio sin degradación térmica de neumáticos; amortiguación `0.7 / 0.3` de la velocidad de entrada entre micro-sectores para garantizar estabilidad en 50 vueltas; y R11 Hungría como único outlier (`-10.69 %`) por irregularidades de tráfico/telemetría en carrera.
+* **Mejoras post-presentación ya integradas:** control continuo de potencia (`Box([-1, 1])`) mediante **SAC / TD3 / PPO continuo** y **frenada regenerativa proporcional (*trail braking*)** en `src/`; **agente SAC generalista multi-circuito** (`7 Train -> 16 Zero-Shot`, `-0.059 s/v` en media frente a especialistas en los 4 GP *zero-shot* oficiales); *fallback* automático de calidad de telemetría `R -> Q` que resuelve el outlier de R11 Hungría (`78.02 s/v`, `0` pasos agotados); y **simulador web interactivo en Streamlit Cloud** con inferencia NumPy pura (`257 KB`).
+* **Limitaciones actuales:** aire limpio sin degradación térmica de neumáticos; y amortiguación `0.7 / 0.3` de la velocidad de entrada entre micro-sectores para garantizar estabilidad numérica en 50 vueltas.
 * **Futuros pasos:** inyección estocástica de **Safety Car / VSC** y tráfico real (matriz de riesgo por circuito); modelado de condiciones de lluvia (`INTERMEDIATE/WET`); vueltas oficiales por GP (~305 km); y filtrado adaptativo de vueltas limpias con regresión **Theil-Sen + IQR**.
