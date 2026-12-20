@@ -9,7 +9,7 @@ dist/
 .mypy_cache/
 .ruff_cache/
 
-# Virtual environments & secrets (F1TV / local config)
+# Virtual environments & secrets (F1TV / local config / Streamlit)
 .venv/
 venv/
 env/
@@ -19,19 +19,24 @@ ENV/
 !.env.example
 .f1token
 .f1auth.json
+.streamlit/secrets.toml
 
 # Jupyter Notebooks
 .ipynb_checkpoints/
 */.ipynb_checkpoints/
 
-# FastF1 cache & local datasets (ignore root /data/, keep src/data/*.csv tracked)
+# FastF1 cache & local datasets (ignore root /data/, keep src/data/ tracked)
 /data/
 /data/fastf1_cache/
 !src/data/
 !src/data/*.csv
+!src/data/*.json
 *.pkl
 *.parquet
 *.feather
+
+# Local experimental models (official models live in src/model/production/)
+/models/
 
 # Logs, local reports & temporary files
 *.log
