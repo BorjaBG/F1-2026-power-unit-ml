@@ -49,8 +49,11 @@ def ask_round_number() -> int:
         int: Número de ronda seleccionado (entre 1 y 23).
     """
     print("\n=== F1 2026 Power Unit ML — Simulador de Mapa Motor (PIML + RL) ===")
-    for rnd, (name, role, tier, fia_lim, p_cap) in CIRCUITS_2026.items():
-        print(f"  {rnd:2d} · {name:<26s} [{role:<9s} | {tier:<5s} | {fia_lim:.1f} MJ / {int(p_cap)} kW]")
+    for rnd, (name, role, tier, fia_lim, p_cap, race_laps) in CIRCUITS_2026.items():
+        print(
+            f"  {rnd:2d} · {name:<26s} [{role:<9s} | {tier:<5s} | "
+            f"{race_laps:2d}v | {fia_lim:.1f} MJ / {int(p_cap)} kW]"
+        )
     while True:
         raw = input("\nElige el número de circuito (1-23): ").strip()
         if raw.isdigit() and int(raw) in CIRCUITS_2026:
@@ -257,14 +260,16 @@ def run_circuit(
     algo: str = RL_DEFAULT_ALGO,
     timesteps: int | None = None,
     proportional_braking: bool | None = None,
+    n_laps: int | None = None,
     save_plot: bool = True,
 ):
     """Ejecuta el pipeline completo PIML + RL para una ronda del calendario 2026.
 
     Carga el modelo sustituto PIML y los datos del circuito, evalúa su precisión,
     entrena el agente RL elegido en stints de ``RL_TRAIN_LAPS`` vueltas, compara
-    su rendimiento en carrera de ``RL_RACE_LAPS`` vueltas frente a las políticas
-    *Eco* y *Equilibrado* e imprime el resumen por consola.
+    su rendimiento en carrera de ``n_laps`` vueltas (por defecto, la distancia
+    oficial FIA del GP) frente a las políticas *Eco* y *Equilibrado* e imprime
+    el resumen por consola.
 
     Args:
         round_num (int): Número de ronda del catálogo ``CIRCUITS_2026`` (1-23).
@@ -276,6 +281,9 @@ def run_circuit(
         proportional_braking (bool | None, optional): Activa frenada regenerativa
             proporcional (*trail braking*). Si es ``None``, usa ``False`` para
             ``ppo`` discreto y ``RL_PROPORTIONAL_BRAKING`` para control continuo.
+        n_laps (int | None, optional): Número de vueltas de la carrera simulada.
+            Si es ``None``, usa la distancia oficial FIA del circuito en
+            ``CIRCUITS_2026``.
         save_plot (bool, optional): Si es ``True``, guarda la gráfica de
             validación de vuelta completa en ``OUTPUT_IMG_DIR``. Por defecto ``True``.
 
@@ -294,8 +302,12 @@ def run_circuit(
         else (False if action_mode == "discrete" else RL_PROPORTIONAL_BRAKING)
     )
 
-    ev_name, role, tier, fia_lim, p_cap = CIRCUITS_2026[round_num]
-    print(f"\n>>> Circuito seleccionado: R{round_num:02d} — {ev_name} ({role} · {tier} · {fia_lim} MJ / {int(p_cap)} kW)")
+    ev_name, role, tier, fia_lim, p_cap, official_laps = CIRCUITS_2026[round_num]
+    race_laps_sim = int(n_laps) if n_laps is not None else int(official_laps)
+    print(
+        f"\n>>> Circuito seleccionado: R{round_num:02d} — {ev_name} "
+        f"({role} · {tier} · {race_laps_sim}v · {fia_lim} MJ / {int(p_cap)} kW)"
+    )
 
     surrogate_piml, model_path = load_piml_model()
     print(f"Modelo PIML cargado: {model_path}")
@@ -318,6 +330,7 @@ def run_circuit(
         max_harvest_mj=fia_lim,
         max_power_kw=p_cap,
         n_laps=RL_TRAIN_LAPS,
+        race_laps=official_laps,
         randomize_fuel=True,
         action_mode=action_mode,
         proportional_braking=prop_brake,
@@ -329,7 +342,8 @@ def run_circuit(
         surrogate_piml,
         max_harvest_mj=fia_lim,
         max_power_kw=p_cap,
-        n_laps=RL_RACE_LAPS,
+        n_laps=race_laps_sim,
+        race_laps=official_laps,
         action_mode=action_mode,
         proportional_braking=prop_brake,
     )
@@ -341,16 +355,16 @@ def run_circuit(
 
     eco_m, eco_lo, eco_hi = stochastic_stint_ci(res_eco["lap_times"])
     ag_m, ag_lo, ag_hi = stochastic_stint_ci(res_agent["lap_times"])
-    gain_lap = (ag_m - eco_m) / RL_RACE_LAPS
+    gain_lap = (ag_m - eco_m) / race_laps_sim
     acts = np.array(res_agent["actions"])
 
-    print("\n=== RESULTADO CARRERA 50 VUELTAS (IC 95 %, 200 sims) ===")
-    print(f"  Eco 50v : {eco_m:.1f} s [{eco_lo:.1f}, {eco_hi:.1f}]")
-    print(f"  {algo_label:<4s}50v : {ag_m:.1f} s [{ag_lo:.1f}, {ag_hi:.1f}] -> {ag_m / RL_RACE_LAPS:.2f} s/vuelta")
-    print(f"  Ganancia: {gain_lap:+.2f} s/vuelta ({ag_m - eco_m:+.1f} s en 50v)")
+    print(f"\n=== RESULTADO CARRERA {race_laps_sim} VUELTAS (IC 95 %, 200 sims) ===")
+    print(f"  Eco {race_laps_sim}v : {eco_m:.1f} s [{eco_lo:.1f}, {eco_hi:.1f}]")
+    print(f"  {algo_label:<4s}{race_laps_sim}v : {ag_m:.1f} s [{ag_lo:.1f}, {ag_hi:.1f}] -> {ag_m / race_laps_sim:.2f} s/vuelta")
+    print(f"  Ganancia: {gain_lap:+.2f} s/vuelta ({ag_m - eco_m:+.1f} s en {race_laps_sim}v)")
     print(
         f"  Batería : SoC medio {np.mean(res_agent['soc_by_lap']):.2f} MJ | "
-        f"V50 {res_agent['soc_by_lap'][-1]:.2f} MJ | "
+        f"V{race_laps_sim} {res_agent['soc_by_lap'][-1]:.2f} MJ | "
         f"Sin bat. {algo_label}={res_agent['depleted_steps']} vs Bal={res_bal['depleted_steps']}"
     )
     if action_mode == "discrete":
@@ -369,6 +383,7 @@ def run_circuit(
             max_harvest_mj=fia_lim,
             max_power_kw=p_cap,
             n_laps=1,
+            race_laps=official_laps,
             action_mode=action_mode,
             proportional_braking=prop_brake,
         )
@@ -405,6 +420,12 @@ def main():
         action="store_true",
         help="Desactivar frenada regenerativa proporcional y usar -350 kW planos",
     )
+    parser.add_argument(
+        "--laps",
+        type=int,
+        default=None,
+        help="Número de vueltas de carrera (por defecto: vueltas oficiales FIA del GP)",
+    )
     parser.add_argument("--no-plot", action="store_true", help="No guardar la gráfica de vuelta completa")
     args = parser.parse_args()
 
@@ -415,6 +436,7 @@ def main():
         algo=args.algo,
         timesteps=args.timesteps,
         proportional_braking=prop_brake,
+        n_laps=args.laps,
         save_plot=not args.no_plot,
     )
 

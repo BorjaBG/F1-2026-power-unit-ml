@@ -110,29 +110,43 @@ FEATURES_CLUSTER = [
 ]
 
 # Catálogo oficial de los 23 Grandes Premios F1 2026:
-# round -> (nombre, rol, categoria_velocidad, fia_harvest_limit_r_mj, max_power_kw)
+# round -> (nombre, rol, categoria_velocidad, fia_harvest_limit_r_mj, max_power_kw, race_laps)
 CIRCUITS_2026 = {
-    1:  ("Australian Grand Prix",    "Nuevo",      "Media", 8.5, 350.0),
-    2:  ("Chinese Grand Prix",       "Nuevo",      "Media", 8.5, 350.0),
-    3:  ("Japanese Grand Prix",      "Train",      "Media", 8.5, 350.0),
-    4:  ("Miami Grand Prix",         "Lluvia R",   "Media", 8.5, 350.0),
-    5:  ("Canadian Grand Prix",      "Train",      "Media", 8.5, 350.0),
-    6:  ("Monaco Grand Prix",        "Test",       "Baja",  8.5, 250.0),
-    7:  ("Barcelona Grand Prix",     "Train",      "Media", 8.5, 350.0),
-    8:  ("Austrian Grand Prix",      "Nuevo",      "Alta",  8.5, 350.0),
-    9:  ("British Grand Prix",       "Test",       "Media", 7.0, 350.0),
-    10: ("Belgian Grand Prix",       "Train",      "Alta",  8.5, 350.0),
-    11: ("Hungarian Grand Prix",     "Train",      "Baja",  8.5, 350.0),
-    12: ("Dutch Grand Prix",         "Lluvia R",   "Media", 8.5, 350.0),
-    13: ("Italian Grand Prix",       "Train",      "Alta",  7.0, 350.0),
-    14: ("Spanish Grand Prix",       "Nuevo",      "Media", 8.5, 350.0),
-    15: ("Azerbaijan Grand Prix",    "Test",       "Alta",  8.5, 350.0),
-    16: ("Bahrain Grand Prix",       "Lluvia R",   "Media", 8.5, 350.0),
-    17: ("Singapore Grand Prix",     "Train",      "Baja",  8.5, 250.0),
-    18: ("United States Grand Prix", "Nuevo",      "Media", 8.5, 350.0),
-    19: ("Mexico City Grand Prix",   "Nuevo",      "Alta",  8.5, 350.0),
-    20: ("São Paulo Grand Prix",     "Lluvia R",   "Media", 8.5, 350.0),
-    21: ("Las Vegas Grand Prix",     "Nuevo",      "Alta",  8.5, 350.0),
-    22: ("Qatar Grand Prix",         "Zero-shot",  "Media", 8.5, 350.0),
-    23: ("Abu Dhabi Grand Prix",     "Nuevo",      "Media", 8.5, 350.0),
+    1:  ("Australian Grand Prix",    "Nuevo",      "Media", 8.5, 350.0, 58),
+    2:  ("Chinese Grand Prix",       "Nuevo",      "Media", 8.5, 350.0, 56),
+    3:  ("Japanese Grand Prix",      "Train",      "Media", 8.5, 350.0, 53),
+    4:  ("Miami Grand Prix",         "Lluvia R",   "Media", 8.5, 350.0, 57),
+    5:  ("Canadian Grand Prix",      "Train",      "Media", 8.5, 350.0, 70),
+    6:  ("Monaco Grand Prix",        "Test",       "Baja",  8.5, 250.0, 78),
+    7:  ("Barcelona Grand Prix",     "Train",      "Media", 8.5, 350.0, 66),
+    8:  ("Austrian Grand Prix",      "Nuevo",      "Alta",  8.5, 350.0, 71),
+    9:  ("British Grand Prix",       "Test",       "Media", 7.0, 350.0, 52),
+    10: ("Belgian Grand Prix",       "Train",      "Alta",  8.5, 350.0, 44),
+    11: ("Hungarian Grand Prix",     "Train",      "Baja",  8.5, 350.0, 70),
+    12: ("Dutch Grand Prix",         "Lluvia R",   "Media", 8.5, 350.0, 72),
+    13: ("Italian Grand Prix",       "Train",      "Alta",  7.0, 350.0, 53),
+    14: ("Spanish Grand Prix",       "Nuevo",      "Media", 8.5, 350.0, 56),
+    15: ("Azerbaijan Grand Prix",    "Test",       "Alta",  8.5, 350.0, 51),
+    16: ("Bahrain Grand Prix",       "Lluvia R",   "Media", 8.5, 350.0, 57),
+    17: ("Singapore Grand Prix",     "Train",      "Baja",  8.5, 250.0, 62),
+    18: ("United States Grand Prix", "Nuevo",      "Media", 8.5, 350.0, 56),
+    19: ("Mexico City Grand Prix",   "Nuevo",      "Alta",  8.5, 350.0, 71),
+    20: ("São Paulo Grand Prix",     "Lluvia R",   "Media", 8.5, 350.0, 71),
+    21: ("Las Vegas Grand Prix",     "Nuevo",      "Alta",  8.5, 350.0, 50),
+    22: ("Qatar Grand Prix",         "Zero-shot",  "Media", 8.5, 350.0, 57),
+    23: ("Abu Dhabi Grand Prix",     "Nuevo",      "Media", 8.5, 350.0, 58),
 }
+
+
+def get_race_laps(round_num: int) -> int:
+    """Devuelve el número oficial de vueltas FIA 2026 para la ronda indicada.
+
+    Args:
+        round_num (int): Número de ronda del calendario F1 2026 (1 a 23).
+
+    Returns:
+        int: Vueltas oficiales de carrera (~305 km FIA; ~260 km en Mónaco), o
+            ``RL_RACE_LAPS`` si la ronda no figura en ``CIRCUITS_2026``.
+    """
+    entry = CIRCUITS_2026.get(int(round_num))
+    return int(entry[5]) if entry is not None else int(RL_RACE_LAPS)

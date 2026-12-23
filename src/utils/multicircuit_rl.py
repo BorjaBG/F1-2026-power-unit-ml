@@ -1,7 +1,5 @@
 """Entorno e inferencia del agente RL generalista multi-circuito (FIA F1 2026)."""
 
-import urllib.request
-import warnings
 from pathlib import Path
 
 import gymnasium as gym
@@ -10,11 +8,9 @@ import numpy as np
 import pandas as pd
 
 from src.config import (
-    ALL_CIRCUITS_PARQUET,
     BRAKE_HARVEST_KW,
     CIRCUITS_2026,
     EMPTY_CAR_WEIGHT_KG,
-    FEAT_PIML,
     FUEL_BURN_LAP_KG,
     FUEL_START_KG,
     FUEL_TIME_PENALTY_S_PER_KG,
@@ -30,7 +26,7 @@ from src.config import (
     SUPER_CLIPPING_SPEED_KMH,
 )
 from src.utils.geometry import mguk_limit_vec
-from src.utils.surrogate import load_circuit_dataframe, prepare_piml_features
+from src.utils.surrogate import build_piml_lookup_table
 
 MULTICIRCUIT_MODEL_CANDIDATES = (
     MODEL_PROD_DIR / "sac_multicircuit_2026_actor.npz",
@@ -72,44 +68,21 @@ class NumpySACActor:
         action = np.tanh(x @ self.w_mu + self.b_mu).astype(np.float32)
         return action, None
 
-PARQUET_PUBLIC_URL = (
-    "https://drive.google.com/uc?export=download&id=1mzleWPeq-9FHxUW_72eddNPuZYoNVRTB"
-)
-
-
-def ensure_parquet_available() -> Path:
-    """Garantiza que ``circuits_2026_all.parquet`` existe localmente.
-
-    Si el archivo no está en disco (p. ej. en un contenedor nuevo de Hugging Face
-    Spaces sin Git LFS), lo descarga una única vez desde el enlace público de
-    Google Drive de forma atómica.
-
-    Returns:
-        Path: Ruta local al archivo ``circuits_2026_all.parquet``.
-    """
-    if ALL_CIRCUITS_PARQUET.exists() and ALL_CIRCUITS_PARQUET.stat().st_size > 1_000_000:
-        return ALL_CIRCUITS_PARQUET
-
-    ALL_CIRCUITS_PARQUET.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = ALL_CIRCUITS_PARQUET.with_suffix(".parquet.tmp")
-    urllib.request.urlretrieve(PARQUET_PUBLIC_URL, tmp_path)
-    tmp_path.replace(ALL_CIRCUITS_PARQUET)
-    return ALL_CIRCUITS_PARQUET
-
 
 def load_multicircuit_model(model_path: str | Path | None = None):
     """Carga el agente SAC generalista multi-circuito desde producción o respaldo local.
 
     Si ``model_path`` es ``None``, busca por orden en ``src/model/production/``
-    (``sac_multicircuit_2026.zip``) y en ``models/`` (``sac_multicircuit_7train.zip``,
-    ``sac_multicircuit_v1.zip``).
+    (priorizando el actor en NumPy puro ``sac_multicircuit_2026_actor.npz`` frente
+    al checkpoint ``sac_multicircuit_2026.zip``) y en ``models/``
+    (``sac_multicircuit_7train.zip``, ``sac_multicircuit_v1.zip``).
 
     Args:
-        model_path (str | Path | None, optional): Ruta explícita al archivo ``.zip``
-            del modelo SAC. Por defecto ``None``.
+        model_path (str | Path | None, optional): Ruta explícita al archivo ``.npz``
+            o ``.zip`` del modelo SAC. Por defecto ``None``.
 
     Returns:
-        tuple[SAC, Path]: Par ``(modelo_sac, ruta)`` cargado en CPU.
+        tuple[NumpySACActor | SAC, Path]: Par ``(modelo_sac, ruta)`` cargado en CPU.
 
     Raises:
         FileNotFoundError: Si no se encuentra ningún archivo de modelo válido.
@@ -124,57 +97,6 @@ def load_multicircuit_model(model_path: str | Path | None = None):
             return SAC.load(path, device="cpu"), path
     searched = ", ".join(str(p) for p in candidates)
     raise FileNotFoundError(f"No se encontró modelo SAC multi-circuito en: {searched}")
-
-
-def load_circuit_round_fast(round_num: int) -> pd.DataFrame:
-    """Carga únicamente los micro-sectores de una ronda y prepara features PIML.
-
-    Aprovecha el filtrado por columna de PyArrow sobre ``circuits_2026_all.parquet``
-    para reducir memoria y latencia en aplicaciones interactivas, con respaldo en
-    :func:`src.utils.surrogate.load_circuit_dataframe`.
-
-    Args:
-        round_num (int): Número de ronda del calendario F1 2026 (1 a 23).
-
-    Returns:
-        pd.DataFrame: DataFrame de la ronda listo con features causales PIML.
-    """
-    parquet_path = ensure_parquet_available()
-    if parquet_path.exists():
-        df_c = pd.read_parquet(parquet_path, filters=[("Round", "==", int(round_num))])
-        if not df_c.empty:
-            return prepare_piml_features(df_c)
-    return prepare_piml_features(load_circuit_dataframe(int(round_num)))
-
-
-def _aggregate_sector_stats(df_sub: pd.DataFrame) -> pd.DataFrame:
-    """Agrega estadísticas medianas por micro-sector para una sesión dada.
-
-    Args:
-        df_sub (pd.DataFrame): Telemetría filtrada por sesión de un circuito.
-
-    Returns:
-        pd.DataFrame: Tabla ordenada de micro-sectores con al menos 3 observaciones.
-    """
-    return (
-        df_sub.groupby("micro_sector", as_index=False)
-        .agg(
-            n=("sector_time_s", "count"),
-            speed_mean=("speed_mean", "median"),
-            gear_mean=("gear_mean", "median"),
-            prev_ax=("prev_ax", "median"),
-            ax_mean=("ax_mean", "median"),
-            curvature=("curvature", "median"),
-            curvature_ahead=("curvature_ahead", "median"),
-            slope=("slope", "median"),
-            rel_dist=("rel_dist", "median"),
-            throttle_mean=("throttle_mean", "median"),
-            brake_pct=("brake_pct", "median"),
-        )
-        .query("n >= 3")
-        .sort_values("micro_sector")
-        .reset_index(drop=True)
-    )
 
 
 def build_circuit_pack(df_circuit: pd.DataFrame, round_num: int, piml_model) -> dict:
@@ -195,62 +117,16 @@ def build_circuit_pack(df_circuit: pd.DataFrame, round_num: int, piml_model) -> 
         dict: Paquete ligero con ``sec_stats``, ``speed_grid``, ``preds``, ``t_ref``,
             arrays circulares de lookahead y metadatos FIA del circuito.
     """
-    name, role, cat, max_harvest_mj, max_power_kw = CIRCUITS_2026[int(round_num)]
+    name, role, cat, max_harvest_mj, max_power_kw, race_laps = CIRCUITS_2026[int(round_num)]
 
     race_df = df_circuit[df_circuit["SessionType"] == "R"].copy()
-    sec_stats = _aggregate_sector_stats(race_df) if len(race_df) >= 500 else pd.DataFrame()
-    session_used = "R"
-    if (
-        sec_stats.empty
-        or float(sec_stats["ax_mean"].min()) > -1.0
-        or float((sec_stats["brake_pct"] > 0.25).mean()) > 0.50
-    ):
-        q_df = df_circuit[df_circuit["SessionType"] == "Q"].copy()
-        if len(q_df) >= 500:
-            sec_stats = _aggregate_sector_stats(q_df)
-            session_used = "Q (fallback)"
-        else:
-            sec_stats = _aggregate_sector_stats(df_circuit)
-            session_used = "ALL (fallback)"
-
+    lookup = build_piml_lookup_table(df_circuit, piml_model)
+    sec_stats = lookup["sec_stats"]
+    session_used = lookup["session_used"]
     n_sec = len(sec_stats)
-    speed_grid = np.arange(50.0, 355.0, 5.0)
-    c_straight_pct = float((sec_stats["curvature"] < 0.002).mean())
-    c_curv_mean = float(sec_stats["curvature"].mean())
-
-    rows = []
-    for _, row in sec_stats.iterrows():
-        for v in speed_grid:
-            rows.append(
-                {
-                    "prev_speed": v,
-                    "prev_gear": row["gear_mean"],
-                    "prev_mguk_limit": float(mguk_limit_vec(v)),
-                    "prev_ax": float(row["prev_ax"]),
-                    "t_kin_prev": 50.0 / max(v / 3.6, 10.0),
-                    "curvature": row["curvature"],
-                    "curvature_ahead": row["curvature_ahead"],
-                    "slope": row["slope"],
-                    "rel_dist": row["rel_dist"],
-                    "throttle_mean": row["throttle_mean"],
-                    "brake_pct": row["brake_pct"],
-                    "LapNumber": 25,
-                    "circuit_straight_pct": c_straight_pct,
-                    "circuit_curv_mean": c_curv_mean,
-                    "SessionType": "R",
-                    "Compound": "MEDIUM",
-                }
-            )
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        t_kin_grid = np.array([50.0 / max(v / 3.6, 10.0) for v in speed_grid])
-        preds = t_kin_grid[None, :] + piml_model.predict(pd.DataFrame(rows)[FEAT_PIML]).reshape(
-            n_sec, len(speed_grid)
-        )
-        t_ref = np.array(
-            [float(np.interp(sec_stats.loc[i, "speed_mean"], speed_grid, preds[i])) for i in range(n_sec)]
-        )
+    speed_grid = lookup["speed_grid"]
+    preds = lookup["preds"]
+    t_ref = lookup["t_ref"]
 
     curv_arr = sec_stats["curvature"].to_numpy(dtype=np.float32)
     thr_arr = sec_stats["throttle_mean"].to_numpy(dtype=np.float32)
@@ -310,6 +186,7 @@ def build_circuit_pack(df_circuit: pd.DataFrame, round_num: int, piml_model) -> 
         "session_used": session_used,
         "max_harvest_mj": float(max_harvest_mj),
         "max_power_kw": float(max_power_kw),
+        "race_laps": int(race_laps),
         "n_sectors": n_sec,
         "sec_stats": sec_stats,
         "speed_mean": sec_stats["speed_mean"].to_numpy(dtype=np.float32),
@@ -348,6 +225,7 @@ class MultiCircuit2026Env(gym.Env):
         override_soc_init_mj: float | None = None,
         override_max_harvest_mj: float | None = None,
         override_max_power_kw: float | None = None,
+        fuel_burn_lap: float | None = None,
     ):
         """Inicializa el entorno multi-circuito con observación agnóstica de 15 dims.
 
@@ -365,6 +243,8 @@ class MultiCircuit2026Env(gym.Env):
             override_soc_init_mj (float | None, optional): Fuerza ``soc_init_mj`` en evaluación.
             override_max_harvest_mj (float | None, optional): Fuerza ``max_harvest_lap_mj`` en evaluación.
             override_max_power_kw (float | None, optional): Fuerza ``max_power_kw`` en evaluación.
+            fuel_burn_lap (float | None, optional): Consumo manual en kg/vuelta. Si es ``None``,
+                se escala automáticamente como ``fuel_start_kg / race_laps`` del circuito activo.
         """
         super().__init__()
         self.packs_by_round = packs_by_round
@@ -378,10 +258,10 @@ class MultiCircuit2026Env(gym.Env):
         self.override_soc_init_mj = override_soc_init_mj
         self.override_max_harvest_mj = override_max_harvest_mj
         self.override_max_power_kw = override_max_power_kw
+        self._fuel_burn_lap_override = float(fuel_burn_lap) if fuel_burn_lap is not None else None
 
         self.empty_weight_kg = EMPTY_CAR_WEIGHT_KG
         self.fuel_start_kg = FUEL_START_KG
-        self.fuel_burn_lap = FUEL_BURN_LAP_KG
         self.soc_max_mj = SOC_MAX_MJ
         self.soc_target_mj = SOC_TARGET_MJ
 
@@ -394,6 +274,12 @@ class MultiCircuit2026Env(gym.Env):
         self.n_sectors = self.pack["n_sectors"]
         self.max_harvest_lap_mj = self.pack["max_harvest_mj"]
         self.max_power_kw = self.pack["max_power_kw"]
+        init_race_laps = int(self.pack.get("race_laps", 0))
+        self.fuel_burn_lap = (
+            self._fuel_burn_lap_override
+            if self._fuel_burn_lap_override is not None
+            else (self.fuel_start_kg / init_race_laps if init_race_laps > 0 else FUEL_BURN_LAP_KG)
+        )
 
     def _get_obs(self) -> np.ndarray:
         """Construye el vector normalizado de 15 componentes agnóstico al circuito.
@@ -446,6 +332,12 @@ class MultiCircuit2026Env(gym.Env):
         self.pack = self.packs_by_round[r]
         self.current_round = r
         self.n_sectors = self.pack["n_sectors"]
+        race_laps = int(self.pack.get("race_laps", 0))
+        self.fuel_burn_lap = (
+            self._fuel_burn_lap_override
+            if self._fuel_burn_lap_override is not None
+            else (self.fuel_start_kg / race_laps if race_laps > 0 else FUEL_BURN_LAP_KG)
+        )
 
         self.max_harvest_lap_mj = (
             float(self.override_max_harvest_mj)
@@ -582,58 +474,3 @@ class MultiCircuit2026Env(gym.Env):
                 "sector_idx": i,
             },
         )
-
-
-def eval_mc_policy(env: MultiCircuit2026Env, model=None, fixed_action: float | None = None) -> dict:
-    """Evalúa una política determinista (modelo SAC o acción fija) en un episodio completo.
-
-    Args:
-        env (MultiCircuit2026Env): Instancia del entorno multi-circuito.
-        model (SAC | None, optional): Modelo SAC entrenado. Si es ``None``, se usa
-            ``fixed_action``.
-        fixed_action (float | None, optional): Acción continua constante en ``[-1, 1]``
-            (p. ej. ``-1.0`` para Eco o ``1.0`` para Ataque).
-
-    Returns:
-        dict: Resumen de tiempos, batería, suavidad ``|Δp_kw|`` y trazas de la
-            última vuelta listas para representación gráfica.
-    """
-    obs, _ = env.reset()
-    done = False
-    p_kw_steps = []
-    speed_steps = []
-    soc_steps = []
-    info = {}
-
-    while not done:
-        if model is not None:
-            action, _ = model.predict(obs, deterministic=True)
-        else:
-            action = np.array([float(fixed_action)], dtype=np.float32)
-        obs, _, terminated, truncated, info = env.step(action)
-        done = terminated or truncated
-        p_kw_steps.append(float(info["p_kw"]))
-        speed_steps.append(float(info["speed_kmh"]))
-        soc_steps.append(float(info["soc_mj"]))
-
-    n_sec = env.n_sectors
-    p_arr = np.asarray(p_kw_steps, dtype=np.float32)
-    smoothness = float(np.mean(np.abs(np.diff(p_arr)))) if len(p_arr) > 1 else 0.0
-    lap_times = info.get("lap_times", [])
-    soc_by_lap = info.get("soc_by_lap", [])
-    dist_m = np.arange(n_sec, dtype=np.float32) * 50.0
-
-    return {
-        "mean_lap_s": float(np.mean(lap_times)),
-        "total_time_s": float(info["total_time_s"]),
-        "depleted_steps": int(info["depleted_steps"]),
-        "soc_mean_mj": float(np.mean(soc_by_lap)),
-        "soc_last_mj": float(soc_by_lap[-1]),
-        "smoothness_kw": smoothness,
-        "lap_times": lap_times,
-        "soc_by_lap": soc_by_lap,
-        "last_lap_dist_m": dist_m,
-        "last_lap_speed_kmh": np.asarray(speed_steps[-n_sec:], dtype=np.float32),
-        "last_lap_p_kw": np.asarray(p_kw_steps[-n_sec:], dtype=np.float32),
-        "last_lap_soc_mj": np.asarray(soc_steps[-n_sec:], dtype=np.float32),
-    }

@@ -9,6 +9,7 @@ import pandas as pd
 
 from src.config import (
     BRAKE_HARVEST_KW,
+    CIRCUITS_2026,
     EMPTY_CAR_WEIGHT_KG,
     FEAT_PIML,
     FUEL_BURN_LAP_KG,
@@ -23,6 +24,7 @@ from src.config import (
     SUPER_CLIPPING_SPEED_KMH,
 )
 from src.utils.geometry import mguk_limit_vec
+from src.utils.surrogate import build_piml_lookup_table
 
 
 def build_multilap_env(
@@ -32,7 +34,8 @@ def build_multilap_env(
     max_power_kw: float = 350.0,
     n_laps: int = 5,
     fuel_start_kg: float = FUEL_START_KG,
-    fuel_burn_lap: float = FUEL_BURN_LAP_KG,
+    fuel_burn_lap: float | None = None,
+    race_laps: int | None = None,
     randomize_fuel: bool = False,
     action_mode: str = "discrete",
     proportional_braking: bool = False,
@@ -54,8 +57,12 @@ def build_multilap_env(
         n_laps (int, optional): Número de vueltas por episodio. Por defecto ``5``.
         fuel_start_kg (float, optional): Carga inicial de combustible en kg cuando
             ``randomize_fuel`` es ``False``. Por defecto ``FUEL_START_KG``.
-        fuel_burn_lap (float, optional): Consumo de combustible por vuelta en kg.
-            Por defecto ``FUEL_BURN_LAP_KG``.
+        fuel_burn_lap (float | None, optional): Consumo de combustible por vuelta en kg.
+            Si es ``None``, se calcula como ``fuel_start_kg / race_laps`` usando
+            ``race_laps`` (o la ronda de ``df_circuit`` en ``CIRCUITS_2026``), con
+            respaldo en ``FUEL_BURN_LAP_KG``. Por defecto ``None``.
+        race_laps (int | None, optional): Número oficial de vueltas del GP para
+            escalar el consumo de combustible. Por defecto ``None``.
         randomize_fuel (bool, optional): Si es ``True``, inicializa el combustible
             de forma aleatoria en ``[10, 100]`` kg en cada reinicio. Por defecto ``False``.
         action_mode (str, optional): Espacio de acciones: ``"discrete"`` para
@@ -75,76 +82,25 @@ def build_multilap_env(
     if action_mode not in ("discrete", "continuous"):
         raise ValueError(f"action_mode no soportado: {action_mode!r}. Usa 'discrete' o 'continuous'.")
 
-    def _agg_sectors(df_sub: pd.DataFrame) -> pd.DataFrame:
-        return (
-            df_sub.groupby("micro_sector", as_index=False)
-            .agg(
-                n=("sector_time_s", "count"),
-                speed_mean=("speed_mean", "median"),
-                gear_mean=("gear_mean", "median"),
-                prev_ax=("prev_ax", "median"),
-                ax_mean=("ax_mean", "median"),
-                curvature=("curvature", "median"),
-                curvature_ahead=("curvature_ahead", "median"),
-                slope=("slope", "median"),
-                rel_dist=("rel_dist", "median"),
-                throttle_mean=("throttle_mean", "median"),
-                brake_pct=("brake_pct", "median"),
-            )
-            .query("n >= 3")
-            .sort_values("micro_sector")
-            .reset_index(drop=True)
+    if fuel_burn_lap is not None:
+        resolved_fuel_burn = float(fuel_burn_lap)
+    else:
+        resolved_race_laps = int(race_laps) if race_laps is not None else 0
+        if resolved_race_laps <= 0 and "Round" in df_circuit.columns and not df_circuit.empty:
+            rnd_val = int(df_circuit["Round"].iloc[0])
+            entry = CIRCUITS_2026.get(rnd_val)
+            if entry is not None:
+                resolved_race_laps = int(entry[5])
+        resolved_fuel_burn = (
+            float(fuel_start_kg) / resolved_race_laps if resolved_race_laps > 0 else float(FUEL_BURN_LAP_KG)
         )
 
-    race_df = df_circuit[df_circuit["SessionType"] == "R"].copy()
-    sec_stats = _agg_sectors(race_df) if len(race_df) >= 500 else pd.DataFrame()
-    # Fallback a Q (o dataset completo) si R es escasa o tiene telemetría degradada (p. ej. R11 Hungría)
-    if (
-        sec_stats.empty
-        or float(sec_stats["ax_mean"].min()) > -1.0
-        or float((sec_stats["brake_pct"] > 0.25).mean()) > 0.50
-    ):
-        q_df = df_circuit[df_circuit["SessionType"] == "Q"].copy()
-        sec_stats = _agg_sectors(q_df if len(q_df) >= 500 else df_circuit)
-
+    lookup = build_piml_lookup_table(df_circuit, piml_model)
+    sec_stats = lookup["sec_stats"]
     n_sec = len(sec_stats)
-    speed_grid = np.arange(50.0, 355.0, 5.0)
-    c_straight_pct = float((sec_stats["curvature"] < 0.002).mean())
-    c_curv_mean = float(sec_stats["curvature"].mean())
-
-    rows = []
-    for _, row in sec_stats.iterrows():
-        for v in speed_grid:
-            rows.append(
-                {
-                    "prev_speed": v,
-                    "prev_gear": row["gear_mean"],
-                    "prev_mguk_limit": float(mguk_limit_vec(v)),
-                    "prev_ax": float(row["prev_ax"]),
-                    "t_kin_prev": 50.0 / max(v / 3.6, 10.0),
-                    "curvature": row["curvature"],
-                    "curvature_ahead": row["curvature_ahead"],
-                    "slope": row["slope"],
-                    "rel_dist": row["rel_dist"],
-                    "throttle_mean": row["throttle_mean"],
-                    "brake_pct": row["brake_pct"],
-                    "LapNumber": 25,
-                    "circuit_straight_pct": c_straight_pct,
-                    "circuit_curv_mean": c_curv_mean,
-                    "SessionType": "R",
-                    "Compound": "MEDIUM",
-                }
-            )
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        t_kin_grid = np.array([50.0 / max(v / 3.6, 10.0) for v in speed_grid])
-        preds = t_kin_grid[None, :] + piml_model.predict(pd.DataFrame(rows)[FEAT_PIML]).reshape(
-            n_sec, len(speed_grid)
-        )
-        t_ref = np.array(
-            [float(np.interp(sec_stats.loc[i, "speed_mean"], speed_grid, preds[i])) for i in range(n_sec)]
-        )
+    speed_grid = lookup["speed_grid"]
+    preds = lookup["preds"]
+    t_ref = lookup["t_ref"]
 
     class MultiLapCircuit2026Env(gym.Env):
         """Entorno Gymnasium de gestión energética MGU-K multi-vuelta (FIA 2026)."""
@@ -156,7 +112,7 @@ def build_multilap_env(
             self.n_laps = n_laps
             self.empty_weight_kg = EMPTY_CAR_WEIGHT_KG
             self.fuel_start_kg = fuel_start_kg
-            self.fuel_burn_lap = fuel_burn_lap
+            self.fuel_burn_lap = resolved_fuel_burn
             self.randomize_fuel = randomize_fuel
             self.action_mode = action_mode
             self.proportional_braking = proportional_braking
@@ -367,43 +323,87 @@ def stochastic_stint_ci(lap_times, n_sims: int = 200, seed: int = 42) -> tuple[f
     return float(np.mean(sims)), float(np.percentile(sims, 2.5)), float(np.percentile(sims, 97.5))
 
 
-def eval_policy(env, policy_fn) -> dict:
+def eval_policy(
+    env,
+    policy_fn=None,
+    model=None,
+    fixed_action: float | int | None = None,
+) -> dict:
     """Evalúa una política discreta o continua sobre un episodio completo.
+
+    Admite tres formas de especificar la política (por prioridad): una función
+    ``policy_fn(obs)``, un ``model`` con método ``predict(obs, deterministic=True)``
+    o una acción constante ``fixed_action``.
 
     Args:
         env (gym.Env): Entorno Gymnasium multi-vuelta a evaluar (``Discrete`` o ``Box``).
-        policy_fn (Callable): Función que recibe una observación y devuelve la
-            acción a ejecutar.
+        policy_fn (Callable | None, optional): Función que recibe una observación y
+            devuelve la acción a ejecutar. Por defecto ``None``.
+        model (Any | None, optional): Modelo RL (SB3 o ``NumpySACActor``) con método
+            ``predict``. Por defecto ``None``.
+        fixed_action (float | int | None, optional): Acción constante (p. ej. ``-1.0``
+            para Eco o ``1.0`` para Ataque). Por defecto ``None``.
 
     Returns:
-        dict: Diccionario con ``total_time_s``, ``lap_times``, ``soc_by_lap``,
-            ``depleted_steps``, ``actions``, ``p_kw_steps`` y ``smoothness_kw``.
+        dict: Diccionario unificado con ``total_time_s``, ``mean_lap_s``, ``lap_times``,
+            ``soc_by_lap``, ``soc_mean_mj``, ``soc_last_mj``, ``depleted_steps``,
+            ``actions``, ``p_kw_steps``, ``smoothness_kw`` y trazas de la última vuelta
+            (``last_lap_dist_m``, ``last_lap_speed_kmh``, ``last_lap_p_kw``,
+            ``last_lap_soc_mj``).
+
+    Raises:
+        ValueError: Si no se proporciona ninguno de ``policy_fn``, ``model`` o
+            ``fixed_action``.
 
     Examples:
         >>> res_eco = eval_policy(env_race, lambda _: 0)  # doctest: +SKIP
     """
+    if policy_fn is None and model is None and fixed_action is None:
+        raise ValueError("Debes indicar al menos uno de: policy_fn, model o fixed_action.")
+
     obs, _ = env.reset()
     done = False
     is_box = isinstance(env.action_space, spaces.Box)
-    actions, p_kw_steps = [], []
+    actions, p_kw_steps, speed_steps, soc_steps = [], [], [], []
     info = {}
     while not done:
-        raw_act = policy_fn(obs)
+        if policy_fn is not None:
+            raw_act = policy_fn(obs)
+        elif model is not None:
+            raw_act, _ = model.predict(obs, deterministic=True)
+        else:
+            raw_act = fixed_action
+
         if is_box:
             act = np.asarray(raw_act, dtype=np.float32).reshape(env.action_space.shape)
             actions.append(float(act[0]))
         else:
             act = int(raw_act)
             actions.append(act)
-        obs, _, done, _, info = env.step(act)
-        p_kw_steps.append(info["p_kw"])
-    p_arr = np.asarray(p_kw_steps, dtype=float)
+
+        obs, _, terminated, truncated, info = env.step(act)
+        done = bool(terminated or truncated)
+        p_kw_steps.append(float(info["p_kw"]))
+        speed_steps.append(float(info.get("speed_kmh", getattr(env, "speed_kmh", 0.0))))
+        soc_steps.append(float(info.get("soc_mj", getattr(env, "soc_mj", 0.0))))
+
+    n_sec = int(getattr(env, "n_sectors", len(p_kw_steps)))
+    p_arr = np.asarray(p_kw_steps, dtype=np.float32)
+    lap_times = info.get("lap_times", [])
+    soc_by_lap = info.get("soc_by_lap", [])
     return {
-        "total_time_s": info["total_time_s"],
-        "lap_times": info["lap_times"],
-        "soc_by_lap": info["soc_by_lap"],
-        "depleted_steps": env.depleted_steps,
+        "total_time_s": float(info["total_time_s"]),
+        "mean_lap_s": float(np.mean(lap_times)) if lap_times else 0.0,
+        "lap_times": lap_times,
+        "soc_by_lap": soc_by_lap,
+        "soc_mean_mj": float(np.mean(soc_by_lap)) if soc_by_lap else 0.0,
+        "soc_last_mj": float(soc_by_lap[-1]) if soc_by_lap else 0.0,
+        "depleted_steps": int(info.get("depleted_steps", getattr(env, "depleted_steps", 0))),
         "actions": actions,
         "p_kw_steps": p_kw_steps,
         "smoothness_kw": float(np.mean(np.abs(np.diff(p_arr)))) if len(p_arr) > 1 else 0.0,
+        "last_lap_dist_m": np.arange(n_sec, dtype=np.float32) * 50.0,
+        "last_lap_speed_kmh": np.asarray(speed_steps[-n_sec:], dtype=np.float32),
+        "last_lap_p_kw": np.asarray(p_kw_steps[-n_sec:], dtype=np.float32),
+        "last_lap_soc_mj": np.asarray(soc_steps[-n_sec:], dtype=np.float32),
     }

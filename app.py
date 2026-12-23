@@ -27,12 +27,11 @@ from src.config import (
 from src.utils.multicircuit_rl import (
     MultiCircuit2026Env,
     build_circuit_pack,
-    eval_mc_policy,
-    load_circuit_round_fast,
     load_multicircuit_model,
 )
 from src.utils.pu_widget import build_pu_animation_html
-from src.utils.surrogate import load_piml_model
+from src.utils.rl_env import eval_policy
+from src.utils.surrogate import load_circuit_dataframe, load_piml_model
 
 # 1. Configuración general de la página (siempre debe ser la primera llamada a st.*)
 st.set_page_config(
@@ -165,23 +164,50 @@ st.markdown(
 #    se cargan una sola vez en memoria RAM y las simulaciones tardan < 1 segundo.
 @st.cache_resource(show_spinner="Cargando Gemelo Digital PIML y agente SAC...")
 def get_models():
-    """Carga y cachea el modelo PIML y el agente SAC generalista."""
+    """Carga y cachea el modelo PIML y el agente SAC generalista en memoria.
+
+    Utiliza ``@st.cache_resource`` para evitar recargar los modelos desde disco
+    en cada interacción del usuario con los controles de Streamlit.
+
+    Returns:
+        tuple[Any, str, Any, str]: Tupla ``(piml_model, piml_name, sac_model, sac_name)``
+            con las instancias cargadas y los nombres de archivo correspondientes.
+    """
     piml_model, piml_path = load_piml_model()
     sac_model, sac_path = load_multicircuit_model()
     return piml_model, piml_path.name, sac_model, sac_path.name
 
 
 @st.cache_resource(max_entries=6, show_spinner="Preparando telemetría y lookup PIML del circuito...")
-def get_circuit_pack(round_num: int, _cache_ver: int = 2):
-    """Carga y cachea el paquete precomputado de un Gran Premio concreto."""
+def get_circuit_pack(round_num: int, _cache_ver: int = 3):
+    """Carga y cachea el paquete precomputado de un Gran Premio concreto.
+
+    Args:
+        round_num (int): Número de ronda del calendario F1 2026 (1 a 23).
+        _cache_ver (int, optional): Versión interna de caché para invalidar
+            paquetes previos cuando cambia la estructura del ``pack``. Por defecto ``3``.
+
+    Returns:
+        dict: Paquete precomputado del circuito con telemetría agregada, tabla
+            lookup PIML, arrays de lookahead y metadatos FIA (incluido ``race_laps``).
+    """
     piml_model, _, _, _ = get_models()
-    df_round = load_circuit_round_fast(round_num)
+    df_round = load_circuit_dataframe(round_num, prepare_features=True, auto_download=True)
     return build_circuit_pack(df_round, round_num, piml_model)
 
 
 @st.cache_resource
 def get_circuit_maps() -> dict:
-    """Carga y cachea las coordenadas (X, Y) reales de los 23 circuitos 2026."""
+    """Carga y cachea las coordenadas (X, Y) reales de los 23 circuitos 2026.
+
+    Lee el archivo ``src/data/circuit_maps_2026.json`` extraído offline desde
+    FastF1 para representar el trazado en la animación en vivo sin requerir
+    conexión externa en tiempo de ejecución.
+
+    Returns:
+        dict: Diccionario indexado por ronda en texto (``"1"`` a ``"23"``) con
+            las coordenadas normalizadas del trazado, o ``{}`` si el archivo no existe.
+    """
     maps_path = SRC_DATA_DIR / "circuit_maps_2026.json"
     if maps_path.exists():
         return json.loads(maps_path.read_text(encoding="utf-8"))
@@ -191,7 +217,12 @@ def get_circuit_maps() -> dict:
 # 3. Modal global "Sobre el proyecto" (fuera de las pestañas de simulación)
 @st.dialog("Sobre el proyecto — F1 2026 Power Unit ML", width="large")
 def show_about_dialog():
-    """Muestra la arquitectura y métricas validadas del proyecto en una ventana modal."""
+    """Muestra la arquitectura y métricas validadas del proyecto en una ventana modal.
+
+    Renderiza el resumen técnico en dos columnas (Gemelo Digital PIML, Control
+    Continuo SAC Multi-Circuito y resultados validados) junto con los enlaces
+    al repositorio de GitHub y a la presentación interactiva.
+    """
     col_a, col_b = st.columns(2)
     with col_a:
         st.markdown(
@@ -240,14 +271,23 @@ with st.sidebar:
         ),
     )
 
-    gp_name, gp_role, gp_cat, default_harvest_mj, default_power_kw = CIRCUITS_2026[selected_round]
+    gp_name, gp_role, gp_cat, default_harvest_mj, default_power_kw, official_laps = CIRCUITS_2026[selected_round]
     st.info(
         f"**{gp_name}**\n\n"
         f"- Categoría: `{gp_cat}` | Split RL: `{'Train-7' if selected_round in TRAIN_ROUNDS else 'Zero-Shot'}`\n"
-        f"- Normativa FIA: `{default_harvest_mj:.1f} MJ/vuelta` · `{int(default_power_kw)} kW`"
+        f"- Normativa FIA: `{default_harvest_mj:.1f} MJ/vuelta` · `{int(default_power_kw)} kW`\n"
+        f"- Distancia oficial: `{official_laps} vueltas` (`{100.0 / official_laps:.2f} kg/v`)"
     )
 
-    n_laps = st.slider("Número de vueltas", min_value=5, max_value=70, value=RL_RACE_LAPS, step=5)
+    n_laps = st.slider(
+        "Número de vueltas",
+        min_value=5,
+        max_value=80,
+        value=int(official_laps),
+        step=1,
+        key=f"laps_{selected_round}",
+        help=f"Por defecto: distancia oficial FIA del {gp_name} ({official_laps} vueltas).",
+    )
     soc_init = st.slider("Batería inicial — SoC (MJ)", min_value=0.5, max_value=4.0, value=SOC_INIT_MJ, step=0.1)
     proportional_braking = st.toggle("Frenada regenerativa proporcional (trail braking)", value=True)
 
@@ -293,9 +333,9 @@ env = MultiCircuit2026Env(
     override_max_power_kw=custom_power_kw,
 )
 
-res_sac = eval_mc_policy(env, model=sac_model)
-res_eco = eval_mc_policy(env, fixed_action=-1.0)
-res_atk = eval_mc_policy(env, fixed_action=1.0)
+res_sac = eval_policy(env, model=sac_model)
+res_eco = eval_policy(env, fixed_action=-1.0)
+res_atk = eval_policy(env, fixed_action=1.0)
 
 # 5b. Cabecera Pit-Wall HUD con barra ERS animada conectada al SoC real simulado
 soc_pct = int(np.clip((res_sac["soc_last_mj"] / SOC_MAX_MJ) * 100.0, 4.0, 100.0))
@@ -340,8 +380,8 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
     """Construye una figura Plotly de 3 paneles sincronizados para la última vuelta.
 
     Args:
-        res_sac (dict): Resultados de :func:`eval_mc_policy` para el agente SAC.
-        res_eco (dict): Resultados de :func:`eval_mc_policy` para la política Eco.
+        res_sac (dict): Resultados de :func:`eval_policy` para el agente SAC.
+        res_eco (dict): Resultados de :func:`eval_policy` para la política Eco.
         gp_name (str): Nombre oficial del Gran Premio.
         max_power_kw (float): Límite de potencia MGU-K aplicado en la simulación (kW).
 
@@ -794,7 +834,7 @@ with tab_real:
                espaciales de `50 m` (~90–120 puntos por vuelta). Por eso resulta más suave que una vuelta individual bruta
                de un solo piloto (donde hay picos muy estrechos en el vértice de cada curva, rebufos y variaciones de agarre).
 
-            3. **Estabilidad numérica en 50 vueltas (anclaje `70/30` de velocidad):**
+            3. **Estabilidad numérica en carrera completa (anclaje `70/30` de velocidad):**
                Sin un modelo propietario de neumáticos, carga aerodinámica y agarre lateral por equipo, dejar la velocidad
                completamente libre (*open-loop*) durante ~5.000 pasos consecutivos provocaría deriva acumulada. Por ello,
                en cada micro-sector la velocidad de estado se actualiza como `0.7 × velocidad_mediana_trazado + 0.3 ×
