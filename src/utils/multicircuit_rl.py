@@ -225,6 +225,7 @@ class MultiCircuit2026Env(gym.Env):
         override_soc_init_mj: float | None = None,
         override_max_harvest_mj: float | None = None,
         override_max_power_kw: float | None = None,
+        ice_power_kw: float = 400.0,
         fuel_burn_lap: float | None = None,
     ):
         """Inicializa el entorno multi-circuito con observación agnóstica de 15 dims.
@@ -243,6 +244,8 @@ class MultiCircuit2026Env(gym.Env):
             override_soc_init_mj (float | None, optional): Fuerza ``soc_init_mj`` en evaluación.
             override_max_harvest_mj (float | None, optional): Fuerza ``max_harvest_lap_mj`` en evaluación.
             override_max_power_kw (float | None, optional): Fuerza ``max_power_kw`` en evaluación.
+            ice_power_kw (float, optional): Potencia máxima del motor térmico ICE en kW
+                (referencia FIA 2026: ``400.0`` kW). Por defecto ``400.0``.
             fuel_burn_lap (float | None, optional): Consumo manual en kg/vuelta. Si es ``None``,
                 se escala automáticamente como ``fuel_start_kg / race_laps`` del circuito activo.
         """
@@ -258,6 +261,7 @@ class MultiCircuit2026Env(gym.Env):
         self.override_soc_init_mj = override_soc_init_mj
         self.override_max_harvest_mj = override_max_harvest_mj
         self.override_max_power_kw = override_max_power_kw
+        self.ice_power_kw = float(ice_power_kw)
         self._fuel_burn_lap_override = float(fuel_burn_lap) if fuel_burn_lap is not None else None
 
         self.empty_weight_kg = EMPTY_CAR_WEIGHT_KG
@@ -431,7 +435,10 @@ class MultiCircuit2026Env(gym.Env):
             self.harvested_mj += allowed
             p_kw = -(allowed * 1000.0) / max(t_base, 0.1)
 
-        delta_a = 0.0 if is_braking else ((p_kw - ref_deploy_kw) * 1000.0) / (car_mass * v_ms)
+        delta_ice_kw = (
+            0.0 if is_braking else (self.ice_power_kw - 400.0) * (float(p["throttle_mean"][i]) / 100.0)
+        )
+        delta_a = 0.0 if is_braking else ((p_kw - ref_deploy_kw + delta_ice_kw) * 1000.0) / (car_mass * v_ms)
         t_step = t_base * (v_ms / np.clip(v_ms + 0.5 * delta_a * t_base, 12.0, 100.0))
         self.total_time_s += t_step
         self.curr_lap_time += t_step

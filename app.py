@@ -17,7 +17,6 @@ import streamlit.components.v1 as components
 
 from src.config import (
     CIRCUITS_2026,
-    RL_RACE_LAPS,
     SOC_INIT_MJ,
     SOC_MAX_MJ,
     SOC_TARGET_MJ,
@@ -70,17 +69,58 @@ st.markdown(
         background-color: {COLORS['bg_panel']};
         border-right: 1px solid {COLORS['border']};
       }}
+      .block-container {{
+        padding-top: 2.6rem !important;
+      }}
+      .app-topbar {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 16px 24px;
+        margin-bottom: 26px;
+        background: linear-gradient(90deg, rgba(225, 6, 0, 0.20) 0%, rgba(18, 24, 38, 0.96) 38%, rgba(18, 24, 38, 0.96) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-bottom: 3px solid {COLORS['f1_red']};
+        border-radius: 10px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }}
+      .app-topbar-brand {{
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }}
+      .app-topbar-title {{
+        font-size: 1.95rem;
+        font-weight: 900;
+        color: #ffffff;
+        letter-spacing: 0.04em;
+        line-height: 1.1;
+      }}
+      .app-topbar-tag {{
+        font-family: "Consolas", "Courier New", monospace;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: {COLORS['text_muted']};
+        background: rgba(11, 15, 23, 0.75);
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        padding: 6px 12px;
+        border-radius: 6px;
+      }}
       .hud-header {{
         display: flex;
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
         gap: 12px;
-        padding: 14px 20px;
-        margin-bottom: 18px;
-        background: rgba(18, 24, 38, 0.92);
+        padding: 15px 22px;
+        margin-bottom: 14px;
+        background: rgba(18, 24, 38, 0.85);
         border: 1px solid {COLORS['border']};
-        border-left: 4px solid {COLORS['f1_red']};
+        border-left: 4px solid {COLORS['tele_cyan']};
         border-radius: 10px;
       }}
       .hud-brand {{
@@ -91,34 +131,47 @@ st.markdown(
       .f1-pill {{
         background: {COLORS['f1_red']};
         color: #ffffff;
-        padding: 4px 10px;
-        border-radius: 4px;
+        padding: 6px 13px;
+        border-radius: 5px;
         font-style: italic;
         font-weight: 900;
         letter-spacing: 0.08em;
-        font-size: 0.85rem;
+        font-size: 1.05rem;
+        box-shadow: 0 0 14px rgba(225, 6, 0, 0.45);
+      }}
+      .gp-pill {{
+        background: rgba(56, 189, 248, 0.16);
+        color: {COLORS['tele_cyan']};
+        border: 1px solid rgba(56, 189, 248, 0.40);
+        padding: 4px 10px;
+        border-radius: 5px;
+        font-family: "Consolas", "Courier New", monospace;
+        font-weight: 800;
+        font-size: 0.90rem;
       }}
       .hud-title {{
-        font-size: 1.35rem;
+        font-size: 1.60rem;
         font-weight: 800;
-        color: {COLORS['text_main']};
-        letter-spacing: 0.02em;
+        color: #ffffff;
+        letter-spacing: 0.01em;
+        line-height: 1.15;
       }}
       .hud-sub {{
-        font-size: 0.85rem;
+        font-size: 0.88rem;
         color: {COLORS['text_muted']};
+        margin-top: 4px;
       }}
       .hud-badge {{
         display: flex;
         align-items: center;
         gap: 10px;
         font-family: "Consolas", "Courier New", monospace;
-        font-size: 0.82rem;
+        font-size: 0.84rem;
         font-weight: 700;
         color: {COLORS['ers_green']};
         background: {COLORS['bg_dark']};
         border: 1px solid {COLORS['border']};
-        padding: 7px 14px;
+        padding: 8px 14px;
         border-radius: 6px;
       }}
       .ers-track {{
@@ -142,13 +195,21 @@ st.markdown(
       div[data-testid="stMetric"] {{
         background: {COLORS['bg_card']};
         border: 1px solid {COLORS['border']};
-        border-top: 2px solid {COLORS['f1_red']};
+        border-top: 2px solid rgba(56, 189, 248, 0.45);
         border-radius: 10px;
-        padding: 14px 16px;
+        padding: 11px 15px;
+      }}
+      div[data-testid="stMetricLabel"] p {{
+        font-size: 0.80rem !important;
+        color: {COLORS['text_muted']} !important;
       }}
       div[data-testid="stMetricValue"] {{
         font-family: "Consolas", "Courier New", monospace;
+        font-size: 1.48rem !important;
         color: {COLORS['text_main']};
+      }}
+      div[data-testid="stMetricDelta"] {{
+        font-size: 0.78rem !important;
       }}
       button[data-baseweb="tab"] {{
         font-weight: 600;
@@ -241,11 +302,11 @@ def show_about_dialog():
     with col_b:
         st.markdown(
             """
-            **Resultados clave validados (50 vueltas)**
+            **Resultados clave validados (vueltas oficiales FIA)**
             - **4 circuitos Zero-Shot oficiales** (`Mónaco`, `Silverstone`, `Bakú`, `Qatar`):
               **`0` pasos agotados** y **`-0.059 s/v`** en media frente a agentes especialistas entrenados circuito a circuito.
-            - **Calendario completo (`23/23` GPs):** ganancia media de **`~3.5 s/v`** frente a política `Eco`.
-            - **Robustez *What-if*:** responde de forma físicamente coherente al modificar límites FIA, `SoC` inicial o frenada sin re-entrenar.
+            - **Calendario completo (`23/23` GPs):** ganancia media de **`~3.5 s/v`** frente a política `Eco` y desvío medio absoluto del **`2.27 %`** vs. mediana real F1 2026.
+            - **Robustez *What-if*:** responde de forma físicamente coherente al modificar límites FIA (`MJ/v`, `MGU-K kW`), potencia del `ICE` (`300–500 kW`), `SoC` inicial o frenada sin re-entrenar.
 
             **Enlaces del proyecto**
             - [Presentación interactiva en GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)
@@ -309,6 +370,15 @@ with st.sidebar:
             step=25.0,
             key=f"power_{selected_round}",
         )
+        custom_ice_kw = st.slider(
+            "Potencia máxima ICE (kW)",
+            min_value=300.0,
+            max_value=500.0,
+            value=400.0,
+            step=10.0,
+            key=f"ice_{selected_round}",
+            help="Referencia FIA 2026: 400 kW (~536 CV). Permite simular desde modo ahorro (300 kW) hasta ICE de alta potencia (500 kW).",
+        )
 
     st.divider()
     st.caption(f"PIML: `{piml_name}`\n\nRL: `{sac_name}`")
@@ -320,7 +390,21 @@ with st.sidebar:
         use_container_width=True,
     )
 
-# 5. Simulación en vivo (< 1 segundo)
+# 5. Cabecera global de la aplicación (independiente del circuito simulado)
+st.markdown(
+    """
+    <div class="app-topbar">
+      <div class="app-topbar-brand">
+        <span class="f1-pill">F1 2026</span>
+        <span class="app-topbar-title">POWER UNIT ML — SIMULADOR PIT-WALL</span>
+      </div>
+      <div class="app-topbar-tag">PIML + RL · 23 GPs</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# 5b. Simulación en vivo (< 1 segundo)
 pack = get_circuit_pack(selected_round)
 env = MultiCircuit2026Env(
     packs_by_round={selected_round: pack},
@@ -331,29 +415,31 @@ env = MultiCircuit2026Env(
     override_soc_init_mj=soc_init,
     override_max_harvest_mj=custom_harvest_mj,
     override_max_power_kw=custom_power_kw,
+    ice_power_kw=custom_ice_kw,
 )
 
 res_sac = eval_policy(env, model=sac_model)
 res_eco = eval_policy(env, fixed_action=-1.0)
 res_atk = eval_policy(env, fixed_action=1.0)
 
-# 5b. Cabecera Pit-Wall HUD con barra ERS animada conectada al SoC real simulado
+# 5c. Cabecera del circuito simulado con barra ERS animada conectada al SoC real
 soc_pct = int(np.clip((res_sac["soc_last_mj"] / SOC_MAX_MJ) * 100.0, 4.0, 100.0))
 ers_color = (
     COLORS["ers_green"]
     if res_sac["soc_last_mj"] >= SOC_TARGET_MJ
     else (COLORS["warn_amber"] if res_sac["soc_last_mj"] >= 1.0 else COLORS["f1_red"])
 )
+split_label = "Train-7" if selected_round in TRAIN_ROUNDS else "Zero-Shot"
 st.markdown(
     f"""
     <div class="hud-header">
       <div>
         <div class="hud-brand">
-          <span class="f1-pill">F1 2026</span>
-          <span class="hud-title">POWER UNIT ML — SIMULADOR PIT-WALL</span>
+          <span class="gp-pill">R{selected_round:02d}</span>
+          <span class="hud-title">{gp_name}</span>
         </div>
         <div class="hud-sub">
-          Gemelo Digital PIML + Agente SAC Continuo Generalista (7 circuitos Train → 16 Zero-Shot)
+          {n_laps} vueltas · Categoría {gp_cat} · Split {split_label} · FIA {custom_harvest_mj:.1f} MJ/v · {int(custom_ice_kw)} kW ICE · {int(custom_power_kw)} kW MGU-K
         </div>
       </div>
       <div class="hud-badge" style="color:{ers_color};">
@@ -766,6 +852,7 @@ with tab_pu:
         is_braking=(pack["brake_pct"] > 0.25).tolist(),
         gp_name=gp_name,
         soc_max_mj=SOC_MAX_MJ,
+        ice_power_kw=custom_ice_kw,
         track_x=cmap.get("x"),
         track_y=cmap.get("y"),
     )

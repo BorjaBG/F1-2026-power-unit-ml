@@ -11,6 +11,7 @@ def build_pu_animation_html(
     is_braking: list[bool],
     gp_name: str,
     soc_max_mj: float = 4.0,
+    ice_power_kw: float = 400.0,
     track_x: list[float] | None = None,
     track_y: list[float] | None = None,
 ) -> str:
@@ -28,6 +29,8 @@ def build_pu_animation_html(
         is_braking (list[bool]): Indicador de zona de frenada por micro-sector.
         gp_name (str): Nombre oficial del Gran Premio.
         soc_max_mj (float, optional): Capacidad máxima de la batería (MJ). Por defecto ``4.0``.
+        ice_power_kw (float, optional): Potencia máxima del motor térmico ICE (kW).
+            Por defecto ``400.0``.
         track_x (list[float] | None, optional): Coordenadas X normalizadas del trazado real.
         track_y (list[float] | None, optional): Coordenadas Y normalizadas del trazado real.
 
@@ -536,7 +539,7 @@ def build_pu_animation_html(
         <circle cx="508" cy="204" r="2.2" fill="#1e293b" stroke="#cbd5e1" stroke-width="0.8" />
       </g>
 
-      <text x="470" y="96" text-anchor="middle" fill="#ff554d" font-size="11.5" font-weight="700" font-family="Consolas, monospace">ICE 1.6L V6 TURBO · ~400 kW</text>
+      <text x="470" y="96" text-anchor="middle" fill="#ff554d" font-size="11.5" font-weight="700" font-family="Consolas, monospace">ICE 1.6L V6 TURBO · ~{int(ice_power_kw)} kW</text>
     </g>
 
     <!-- TURBO (caracola con salida de escape trasera y rodete de álabes, sin solapar la caja) -->
