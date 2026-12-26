@@ -664,16 +664,14 @@ def render_kpi_grid(cards: list[dict[str, str]]) -> None:
         card_cls = f" {c['card_cls']}" if c.get("card_cls") else ""
         sub_cls = f" {c['sub_cls']}" if c.get("sub_cls") else ""
         items.append(
-            f"""
-            <div class="kpi-card{card_cls}">
-              <div class="kpi-head">
-                <span class="kpi-label">{c['label']}</span>
-                <span class="kpi-tip" data-tooltip="{c['tooltip']}">?</span>
-              </div>
-              <div class="kpi-value">{c['value']}</div>
-              <div class="kpi-sub{sub_cls}">{c['sub']}</div>
-            </div>
-            """
+            f'<div class="kpi-card{card_cls}">'
+            f'<div class="kpi-head">'
+            f'<span class="kpi-label">{c["label"]}</span>'
+            f'<span class="kpi-tip" data-tooltip="{c["tooltip"]}">?</span>'
+            f"</div>"
+            f'<div class="kpi-value">{c["value"]}</div>'
+            f'<div class="kpi-sub{sub_cls}">{c["sub"]}</div>'
+            f"</div>"
         )
     st.markdown(f'<div class="kpi-grid">{"".join(items)}</div>', unsafe_allow_html=True)
 
