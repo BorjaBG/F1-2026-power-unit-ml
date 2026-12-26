@@ -36,7 +36,7 @@ def compute_track_geometry(ref_lap, sector_len_m: int = SECTOR_LEN_M) -> pd.Data
     distancia relativa normalizada.
 
     Args:
-        ref_lap: Objeto vuelta de FastF1 con método ``get_telemetry``.
+        ref_lap (Any): Objeto vuelta de FastF1 con método ``get_telemetry``.
         sector_len_m (int, optional): Longitud de cada micro-sector en metros.
             Por defecto ``SECTOR_LEN_M``.
 

@@ -29,7 +29,6 @@ from src.config import (  # noqa: E402
     RL_CONTINUOUS_TIMESTEPS,
     RL_DEFAULT_ALGO,
     RL_PROPORTIONAL_BRAKING,
-    RL_RACE_LAPS,
     RL_SAC_DEFAULTS,
     RL_TD3_DEFAULTS,
     RL_TIMESTEPS,
@@ -74,9 +73,9 @@ def plot_full_lap_validation(
     Args:
         df_c (pd.DataFrame): DataFrame del circuito con telemetría por micro-sector
             (incluye ``SessionType``, ``micro_sector``, ``speed_mean`` y ``ax_mean``).
-        env_1lap: Entorno Gymnasium de 1 vuelta sobre el que se evalúa la política
+        env_1lap (gym.Env): Entorno Gymnasium de 1 vuelta sobre el que se evalúa la política
             (espacio discreto o continuo ``Box``).
-        model: Modelo RL entrenado con método ``predict`` para inferencia determinista.
+        model (Any): Modelo RL entrenado con método ``predict`` para inferencia determinista.
         ev_name (str): Nombre del Gran Premio mostrado en los títulos de la gráfica.
         out_path (Path): Ruta del archivo PNG donde se guarda la figura.
         algo_label (str, optional): Etiqueta del algoritmo para títulos y leyendas.
@@ -160,7 +159,7 @@ def train_rl_agent(
     """Instancia y entrena el agente RL seleccionado (SAC, TD3, PPO continuo o PPO discreto).
 
     Args:
-        env_train: Entorno Gymnasium multi-vuelta de entrenamiento.
+        env_train (gym.Env): Entorno Gymnasium multi-vuelta de entrenamiento.
         algo (str, optional): Algoritmo RL: ``"sac"``, ``"td3"``, ``"ppo_cont"``
             o ``"ppo"``. Por defecto ``RL_DEFAULT_ALGO``.
         timesteps (int | None, optional): Pasos totales de entrenamiento. Si es

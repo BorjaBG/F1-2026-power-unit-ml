@@ -2,7 +2,6 @@
 
 import urllib.request
 import warnings
-from pathlib import Path
 
 import joblib
 import numpy as np
@@ -142,7 +141,7 @@ def evaluate_piml(df_c: pd.DataFrame, surrogate_piml) -> tuple[pd.DataFrame, dic
 
     Args:
         df_c (pd.DataFrame): DataFrame del circuito con tiempos reales por micro-sector.
-        surrogate_piml: Modelo sustituto entrenado con método ``predict``.
+        surrogate_piml (Any): Modelo sustituto entrenado con método ``predict``.
 
     Returns:
         tuple[pd.DataFrame, dict]: Par ``(df, metrics)``, donde ``df`` incluye la
@@ -187,7 +186,7 @@ def build_piml_lookup_table(df_circuit: pd.DataFrame, piml_model) -> dict:
     Args:
         df_circuit (pd.DataFrame): Telemetría del circuito con features PIML
             preparadas mediante :func:`prepare_piml_features`.
-        piml_model: Modelo sustituto LightGBM PIML cargado con método ``predict``.
+        piml_model (Any): Modelo sustituto LightGBM PIML cargado con método ``predict``.
 
     Returns:
         dict: Diccionario con ``sec_stats``, ``session_used``, ``speed_grid``,

@@ -1,7 +1,5 @@
 """Entorno Gymnasium multi-vuelta FIA 2026 (`MultiLapCircuit2026Env`) y utilidades RL."""
 
-import warnings
-
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
@@ -11,7 +9,6 @@ from src.config import (
     BRAKE_HARVEST_KW,
     CIRCUITS_2026,
     EMPTY_CAR_WEIGHT_KG,
-    FEAT_PIML,
     FUEL_BURN_LAP_KG,
     FUEL_START_KG,
     FUEL_TIME_PENALTY_S_PER_KG,
@@ -49,7 +46,7 @@ def build_multilap_env(
     Args:
         df_circuit (pd.DataFrame): DataFrame del circuito con telemetría y
             features preparadas por micro-sector.
-        piml_model: Modelo sustituto LightGBM entrenado con método ``predict``.
+        piml_model (Any): Modelo sustituto LightGBM entrenado con método ``predict``.
         max_harvest_mj (float, optional): Límite reglamentario FIA de recuperación
             eléctrica por vuelta en MJ. Por defecto ``8.5``.
         max_power_kw (float, optional): Tope máximo de potencia del MGU-K en kW.

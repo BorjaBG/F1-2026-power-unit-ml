@@ -23,6 +23,7 @@ from src.config import (
     SRC_DATA_DIR,
     TRAIN_ROUNDS,
 )
+from src.utils.i18n import get_texts
 from src.utils.multicircuit_rl import (
     MultiCircuit2026Env,
     build_circuit_pack,
@@ -53,9 +54,26 @@ COLORS = {
     "warn_amber": "#f59e0b",
 }
 
+# Tipografía Pit-Wall / HUD técnico (Chakra Petch + Inter + Oxanium)
+FONT_IMPORT_URL = (
+    "https://fonts.googleapis.com/css2?"
+    "family=Chakra+Petch:ital,wght@0,600;0,700;1,700&"
+    "family=Inter:wght@400;500;600;700&"
+    "family=Oxanium:wght@500;600;700;800&display=swap"
+)
+FONT_DISPLAY = '"Chakra Petch", "Segoe UI", system-ui, sans-serif'
+FONT_BODY = '"Inter", "Segoe UI", system-ui, sans-serif'
+FONT_MONO = '"Oxanium", "Consolas", monospace'
+
 st.markdown(
     f"""
     <style>
+      @import url('{FONT_IMPORT_URL}');
+
+      html, body, .stApp, .stMarkdown, p, label, li, button, input, select, textarea,
+      h1, h2, h3, h4, h5, h6, div[data-baseweb="select"], div[data-testid="stSidebar"] {{
+        font-family: {FONT_BODY};
+      }}
       .stApp {{
         background-color: {COLORS['bg_dark']};
         background-image:
@@ -92,14 +110,15 @@ st.markdown(
         gap: 14px;
       }}
       .app-topbar-title {{
+        font-family: {FONT_DISPLAY};
         font-size: 1.95rem;
         font-weight: 900;
         color: #ffffff;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.05em;
         line-height: 1.1;
       }}
       .app-topbar-tag {{
-        font-family: "Consolas", "Courier New", monospace;
+        font-family: {FONT_MONO};
         font-size: 0.78rem;
         font-weight: 700;
         letter-spacing: 0.08em;
@@ -129,6 +148,7 @@ st.markdown(
         gap: 12px;
       }}
       .f1-pill {{
+        font-family: {FONT_DISPLAY};
         background: {COLORS['f1_red']};
         color: #ffffff;
         padding: 6px 13px;
@@ -145,18 +165,20 @@ st.markdown(
         border: 1px solid rgba(56, 189, 248, 0.40);
         padding: 4px 10px;
         border-radius: 5px;
-        font-family: "Consolas", "Courier New", monospace;
+        font-family: {FONT_MONO};
         font-weight: 800;
         font-size: 0.90rem;
       }}
       .hud-title {{
+        font-family: {FONT_DISPLAY};
         font-size: 1.60rem;
-        font-weight: 800;
+        font-weight: 700;
         color: #ffffff;
-        letter-spacing: 0.01em;
+        letter-spacing: 0.02em;
         line-height: 1.15;
       }}
       .hud-sub {{
+        font-family: {FONT_BODY};
         font-size: 0.88rem;
         color: {COLORS['text_muted']};
         margin-top: 4px;
@@ -165,7 +187,7 @@ st.markdown(
         display: flex;
         align-items: center;
         gap: 10px;
-        font-family: "Consolas", "Courier New", monospace;
+        font-family: {FONT_MONO};
         font-size: 0.84rem;
         font-weight: 700;
         color: {COLORS['ers_green']};
@@ -192,27 +214,193 @@ st.markdown(
         animation: ersPulse 2.2s ease-in-out infinite;
         transition: width 0.35s ease;
       }}
-      div[data-testid="stMetric"] {{
+      .kpi-grid {{
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 18px;
+      }}
+      .kpi-card {{
+        position: relative;
         background: {COLORS['bg_card']};
         border: 1px solid {COLORS['border']};
-        border-top: 2px solid rgba(56, 189, 248, 0.45);
+        border-top: 2px solid rgba(56, 189, 248, 0.50);
         border-radius: 10px;
-        padding: 11px 15px;
+        padding: 13px 16px 12px 16px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 102px;
       }}
-      div[data-testid="stMetricLabel"] p {{
-        font-size: 0.80rem !important;
-        color: {COLORS['text_muted']} !important;
+      .kpi-card.accent-green {{ border-top-color: rgba(0, 230, 118, 0.65); }}
+      .kpi-card.accent-amber {{ border-top-color: rgba(245, 158, 11, 0.75); }}
+      .kpi-card.accent-red {{ border-top-color: rgba(225, 6, 0, 0.80); }}
+      .kpi-head {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
       }}
-      div[data-testid="stMetricValue"] {{
-        font-family: "Consolas", "Courier New", monospace;
-        font-size: 1.48rem !important;
+      .kpi-label {{
+        font-family: {FONT_BODY};
+        font-size: 0.80rem;
+        font-weight: 600;
+        color: {COLORS['text_muted']};
+        letter-spacing: 0.01em;
+      }}
+      .kpi-tip {{
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        color: {COLORS['text_muted']};
+        font-family: {FONT_BODY};
+        font-size: 0.68rem;
+        font-weight: 700;
+        cursor: help;
+        flex-shrink: 0;
+      }}
+      .kpi-tip:hover {{
+        color: #ffffff;
+        border-color: {COLORS['tele_cyan']};
+      }}
+      .kpi-tip::after {{
+        content: attr(data-tooltip);
+        position: absolute;
+        bottom: calc(100% + 9px);
+        right: 0;
+        width: 240px;
+        padding: 9px 11px;
+        border-radius: 8px;
+        background: #0b0f17;
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+        color: #e2e8f0;
+        font-family: {FONT_BODY};
+        font-size: 0.75rem;
+        font-weight: 400;
+        line-height: 1.4;
+        white-space: normal;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(4px);
+        transition: opacity 0.16s ease, transform 0.16s ease;
+        z-index: 999;
+      }}
+      .kpi-tip:hover::after {{
+        opacity: 1;
+        transform: translateY(0);
+      }}
+      .kpi-value {{
+        font-family: {FONT_MONO};
+        font-variant-numeric: tabular-nums;
+        font-size: 1.62rem;
+        font-weight: 700;
         color: {COLORS['text_main']};
+        line-height: 1.2;
+        margin: 6px 0 4px 0;
       }}
-      div[data-testid="stMetricDelta"] {{
-        font-size: 0.78rem !important;
+      .kpi-sub {{
+        font-family: {FONT_BODY};
+        font-size: 0.78rem;
+        font-weight: 500;
+        color: {COLORS['text_muted']};
       }}
+      .kpi-sub.good {{ color: {COLORS['ers_green']}; }}
+      .kpi-sub.warn {{ color: {COLORS['warn_amber']}; }}
+      .kpi-sub.bad {{ color: #ff6b63; }}
       button[data-baseweb="tab"] {{
         font-weight: 600;
+      }}
+      .sb-card {{
+        background: {COLORS['bg_card']};
+        border: 1px solid {COLORS['border']};
+        border-left: 3px solid {COLORS['tele_cyan']};
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin: 4px 0 14px 0;
+      }}
+      .sb-card-title {{
+        font-family: {FONT_DISPLAY};
+        font-size: 0.92rem;
+        font-weight: 700;
+        color: #ffffff;
+        margin-bottom: 8px;
+      }}
+      .sb-grid {{
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 10px;
+      }}
+      .sb-lbl {{
+        font-family: {FONT_BODY};
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: {COLORS['text_muted']};
+      }}
+      .sb-val {{
+        font-family: {FONT_MONO};
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: {COLORS['text_main']};
+      }}
+      @media (max-width: 980px) {{
+        .kpi-grid {{
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }}
+      }}
+      @media (max-width: 640px) {{
+        .block-container {{
+          padding-top: 1.8rem !important;
+          padding-left: 0.85rem !important;
+          padding-right: 0.85rem !important;
+        }}
+        .app-topbar {{
+          padding: 12px 14px;
+          margin-bottom: 16px;
+        }}
+        .app-topbar-title {{
+          font-size: 1.28rem;
+        }}
+        .f1-pill {{
+          font-size: 0.88rem;
+          padding: 4px 9px;
+        }}
+        .hud-header {{
+          padding: 12px 14px;
+        }}
+        .hud-title {{
+          font-size: 1.24rem;
+        }}
+        .hud-sub {{
+          font-size: 0.78rem;
+        }}
+        .hud-badge {{
+          width: 100%;
+          justify-content: space-between;
+        }}
+        .kpi-grid {{
+          gap: 10px;
+        }}
+        .kpi-card {{
+          padding: 10px 12px;
+          min-height: 90px;
+        }}
+        .kpi-value {{
+          font-size: 1.28rem;
+        }}
+        .kpi-sub {{
+          font-size: 0.72rem;
+        }}
+        .kpi-tip::after {{
+          width: 180px;
+          font-size: 0.72rem;
+        }}
       }}
     </style>
     """,
@@ -276,54 +464,48 @@ def get_circuit_maps() -> dict:
 
 
 # 3. Modal global "Sobre el proyecto" (fuera de las pestañas de simulación)
-@st.dialog("Sobre el proyecto — F1 2026 Power Unit ML", width="large")
-def show_about_dialog():
+@st.dialog("F1 2026 Power Unit ML", width="large")
+def show_about_dialog(t: dict[str, str]):
     """Muestra la arquitectura y métricas validadas del proyecto en una ventana modal.
 
     Renderiza el resumen técnico en dos columnas (Gemelo Digital PIML, Control
-    Continuo SAC Multi-Circuito y resultados validados) junto con los enlaces
-    al repositorio de GitHub y a la presentación interactiva.
+    Continuo SAC Multi-Circuito y resultados validados) en el idioma activo.
+
+    Args:
+        t (dict[str, str]): Diccionario de textos localizados devuelto por
+            :func:`src.utils.i18n.get_texts`.
     """
+    st.markdown(f"### {t['about_title']}")
     col_a, col_b = st.columns(2)
     with col_a:
-        st.markdown(
-            """
-            **1. Gemelo Digital PIML (LightGBM 100 % causal)**
-            - Modela el tiempo por micro-sector de `50 m` usando física cinemática (`t_kin_prev`) + residuos aprendidos.
-            - Entrenado en **7 circuitos secos** (`TRAIN_ROUNDS`) y validado *Zero-Shot* en circuitos jamás vistos.
-            - Sin fuga de datos: no usa variables futuras ni etiquetas de clustering.
-
-            **2. Control Continuo MGU-K (SAC Multi-Circuito)**
-            - Espacio de acción continuo `Box([-1, 1])` con **frenada regenerativa proporcional (*trail braking*)**.
-            - **15 observaciones agnósticas al trazado**: estado físico + *lookahead* (`+150 m`, `+400 m`, distancia a la próxima frenada) + contexto reglamentario FIA (`MJ/vuelta` y `kW`).
-            - Entrenado **exclusivamente en los mismos 7 circuitos** (`100.000` pasos) → generaliza *Zero-Shot* a los otros **16 Grandes Premios**.
-            """
-        )
+        st.markdown(t["about_col_a"])
     with col_b:
-        st.markdown(
-            """
-            **Resultados clave validados (vueltas oficiales FIA)**
-            - **4 circuitos Zero-Shot oficiales** (`Mónaco`, `Silverstone`, `Bakú`, `Qatar`):
-              **`0` pasos agotados** y **`-0.059 s/v`** en media frente a agentes especialistas entrenados circuito a circuito.
-            - **Calendario completo (`23/23` GPs):** ganancia media de **`~3.5 s/v`** frente a política `Eco` y desvío medio absoluto del **`2.27 %`** vs. mediana real F1 2026.
-            - **Robustez *What-if*:** responde de forma físicamente coherente al modificar límites FIA (`MJ/v`, `MGU-K kW`), potencia del `ICE` (`300–500 kW`), `SoC` inicial o frenada sin re-entrenar.
-
-            **Enlaces del proyecto**
-            - [Presentación interactiva en GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)
-            - [Código fuente y documentación en GitHub](https://github.com/BorjaBG/F1-2026-power-unit-ml)
-            """
-        )
+        st.markdown(t["about_col_b"])
 
 
-piml_model, piml_name, sac_model, sac_name = get_models()
+_, _, sac_model, _ = get_models()
 
-# 4. Barra lateral (Sidebar) con controles interactivos
+# 4. Barra lateral (Sidebar) con selector de idioma y controles interactivos
 with st.sidebar:
-    st.header("Configuración de carrera")
+    url_lang = str(st.query_params.get("lang", "es")).lower()
+    default_lang = "EN" if url_lang.startswith("en") else "ES"
+    lang_choice = st.radio(
+        "Idioma / Language",
+        options=["ES", "EN"],
+        index=0 if default_lang == "ES" else 1,
+        horizontal=True,
+        format_func=lambda code: "Español" if code == "ES" else "English",
+    )
+    lang = lang_choice.lower()
+    if st.query_params.get("lang") != lang:
+        st.query_params["lang"] = lang
+    t = get_texts(lang)
+
+    st.header(t["sb_header"])
 
     round_options = list(CIRCUITS_2026.keys())
     selected_round = st.selectbox(
-        "Gran Premio (Calendario 2026)",
+        t["sb_gp_label"],
         options=round_options,
         index=round_options.index(15),  # Bakú por defecto
         format_func=lambda r: (
@@ -332,73 +514,86 @@ with st.sidebar:
         ),
     )
 
-    gp_name, gp_role, gp_cat, default_harvest_mj, default_power_kw, official_laps = CIRCUITS_2026[selected_round]
-    st.info(
-        f"**{gp_name}**\n\n"
-        f"- Categoría: `{gp_cat}` | Split RL: `{'Train-7' if selected_round in TRAIN_ROUNDS else 'Zero-Shot'}`\n"
-        f"- Normativa FIA: `{default_harvest_mj:.1f} MJ/vuelta` · `{int(default_power_kw)} kW`\n"
-        f"- Distancia oficial: `{official_laps} vueltas` (`{100.0 / official_laps:.2f} kg/v`)"
+    gp_name, _, gp_cat, default_harvest_mj, default_power_kw, official_laps = CIRCUITS_2026[selected_round]
+    gp_cat_loc = t.get(f"cat_{gp_cat}", gp_cat)
+    sb_split = "Train-7" if selected_round in TRAIN_ROUNDS else "Zero-Shot"
+    st.markdown(
+        f"""
+        <div class="sb-card">
+          <div class="sb-card-title">{gp_name}</div>
+          <div class="sb-grid">
+            <div><div class="sb-lbl">{t['sb_cat']}</div><div class="sb-val">{gp_cat_loc}</div></div>
+            <div><div class="sb-lbl">{t['sb_split']}</div><div class="sb-val">{sb_split}</div></div>
+            <div><div class="sb-lbl">{t['sb_harvest']}</div><div class="sb-val">{default_harvest_mj:.1f} MJ/{t['unit_lap']}</div></div>
+            <div><div class="sb-lbl">{t['sb_fuel']}</div><div class="sb-val">{100.0 / official_laps:.2f} kg/{t['unit_lap']}</div></div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     n_laps = st.slider(
-        "Número de vueltas",
+        t["sb_laps_label"],
         min_value=5,
         max_value=80,
         value=int(official_laps),
         step=1,
         key=f"laps_{selected_round}",
-        help=f"Por defecto: distancia oficial FIA del {gp_name} ({official_laps} vueltas).",
+        help=t["sb_laps_help"].format(gp_name=gp_name, official_laps=official_laps),
     )
-    soc_init = st.slider("Batería inicial — SoC (MJ)", min_value=0.5, max_value=4.0, value=SOC_INIT_MJ, step=0.1)
-    proportional_braking = st.toggle("Frenada regenerativa proporcional (trail braking)", value=True)
+    soc_init = st.slider(t["sb_soc_label"], min_value=0.5, max_value=4.0, value=SOC_INIT_MJ, step=0.1)
+    proportional_braking = st.toggle(t["sb_trail_label"], value=True)
 
-    with st.expander("Escenario What-if reglamentario (FIA)"):
-        st.caption("Modifica los límites FIA del circuito para ver cómo reacciona el agente sin re-entrenar.")
+    with st.expander(t["sb_whatif_title"]):
+        st.caption(t["sb_whatif_caption"])
         custom_harvest_mj = st.slider(
-            "Límite recarga por vuelta (MJ)",
+            t["sb_harvest_slider"],
             min_value=5.0,
             max_value=9.5,
             value=float(default_harvest_mj),
             step=0.5,
             key=f"harvest_{selected_round}",
         )
-        custom_power_kw = st.slider(
-            "Potencia máxima MGU-K (kW)",
-            min_value=200.0,
-            max_value=350.0,
-            value=float(default_power_kw),
-            step=25.0,
-            key=f"power_{selected_round}",
+        custom_power_kw = float(
+            st.slider(
+                t["sb_mguk_slider"],
+                min_value=200,
+                max_value=350,
+                value=int(default_power_kw),
+                step=25,
+                key=f"power_{selected_round}",
+            )
         )
-        custom_ice_kw = st.slider(
-            "Potencia máxima ICE (kW)",
-            min_value=300.0,
-            max_value=500.0,
-            value=400.0,
-            step=10.0,
-            key=f"ice_{selected_round}",
-            help="Referencia FIA 2026: 400 kW (~536 CV). Permite simular desde modo ahorro (300 kW) hasta ICE de alta potencia (500 kW).",
+        custom_ice_kw = float(
+            st.slider(
+                t["sb_ice_slider"],
+                min_value=300,
+                max_value=500,
+                value=400,
+                step=10,
+                key=f"ice_{selected_round}",
+                help=t["sb_ice_help"],
+            )
         )
 
     st.divider()
-    st.caption(f"PIML: `{piml_name}`\n\nRL: `{sac_name}`")
-    if st.button("Sobre el proyecto", use_container_width=True):
-        show_about_dialog()
+    if st.button(t["sb_about_btn"], use_container_width=True):
+        show_about_dialog(t)
     st.link_button(
-        "Ver presentación (GitHub Pages)",
+        t["sb_pres_btn"],
         "https://borjabg.github.io/F1-2026-power-unit-ml/",
         use_container_width=True,
     )
 
 # 5. Cabecera global de la aplicación (independiente del circuito simulado)
 st.markdown(
-    """
+    f"""
     <div class="app-topbar">
       <div class="app-topbar-brand">
         <span class="f1-pill">F1 2026</span>
-        <span class="app-topbar-title">POWER UNIT ML — SIMULADOR PIT-WALL</span>
+        <span class="app-topbar-title">{t['topbar_title']}</span>
       </div>
-      <div class="app-topbar-tag">PIML + RL · 23 GPs</div>
+      <div class="app-topbar-tag">{t['topbar_tag']}</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -422,6 +617,67 @@ res_sac = eval_policy(env, model=sac_model)
 res_eco = eval_policy(env, fixed_action=-1.0)
 res_atk = eval_policy(env, fixed_action=1.0)
 
+def format_lap_time(seconds: float) -> str:
+    """Formatea un tiempo de vuelta en segundos al estándar F1 ``m:ss.sss``.
+
+    Args:
+        seconds (float): Tiempo de vuelta en segundos.
+
+    Returns:
+        str: Cadena formateada en ``m:ss.sss`` (o ``ss.sss s`` si es menor de 60 s).
+    """
+    if seconds < 60.0:
+        return f"{seconds:.3f} s"
+    mins = int(seconds // 60)
+    rem = seconds - mins * 60.0
+    return f"{mins}:{rem:06.3f}"
+
+
+def format_race_delta(delta_s: float) -> str:
+    """Formatea una diferencia acumulada de tiempo de carrera con signo explícito.
+
+    Args:
+        delta_s (float): Diferencia de tiempo en segundos (negativo indica ganancia).
+
+    Returns:
+        str: Cadena legible en minutos y segundos (ej. ``-5m 33.2s`` o ``-42.5 s``).
+    """
+    sign = "-" if delta_s < 0 else "+"
+    abs_s = abs(delta_s)
+    if abs_s < 60.0:
+        return f"{sign}{abs_s:.1f} s"
+    mins = int(abs_s // 60)
+    rem = abs_s - mins * 60.0
+    return f"{sign}{mins}m {rem:04.1f}s"
+
+
+def render_kpi_grid(cards: list[dict[str, str]]) -> None:
+    """Renderiza una fila de 4 tarjetas KPI estilizadas con tooltips explicativos.
+
+    Args:
+        cards (list[dict[str, str]]): Lista de diccionarios con las claves
+            ``label``, ``value``, ``sub``, ``tooltip`` y las opcionales
+            ``card_cls`` y ``sub_cls``.
+    """
+    items = []
+    for c in cards:
+        card_cls = f" {c['card_cls']}" if c.get("card_cls") else ""
+        sub_cls = f" {c['sub_cls']}" if c.get("sub_cls") else ""
+        items.append(
+            f"""
+            <div class="kpi-card{card_cls}">
+              <div class="kpi-head">
+                <span class="kpi-label">{c['label']}</span>
+                <span class="kpi-tip" data-tooltip="{c['tooltip']}">?</span>
+              </div>
+              <div class="kpi-value">{c['value']}</div>
+              <div class="kpi-sub{sub_cls}">{c['sub']}</div>
+            </div>
+            """
+        )
+    st.markdown(f'<div class="kpi-grid">{"".join(items)}</div>', unsafe_allow_html=True)
+
+
 # 5c. Cabecera del circuito simulado con barra ERS animada conectada al SoC real
 soc_pct = int(np.clip((res_sac["soc_last_mj"] / SOC_MAX_MJ) * 100.0, 4.0, 100.0))
 ers_color = (
@@ -430,6 +686,7 @@ ers_color = (
     else (COLORS["warn_amber"] if res_sac["soc_last_mj"] >= 1.0 else COLORS["f1_red"])
 )
 split_label = "Train-7" if selected_round in TRAIN_ROUNDS else "Zero-Shot"
+session_label = t["session_R"] if pack["session_used"] == "R" else t["session_Q"]
 st.markdown(
     f"""
     <div class="hud-header">
@@ -439,7 +696,7 @@ st.markdown(
           <span class="hud-title">{gp_name}</span>
         </div>
         <div class="hud-sub">
-          {n_laps} vueltas · Categoría {gp_cat} · Split {split_label} · FIA {custom_harvest_mj:.1f} MJ/v · {int(custom_ice_kw)} kW ICE · {int(custom_power_kw)} kW MGU-K
+          {n_laps} {t['hud_laps']} · {t['hud_cat']} {gp_cat_loc} · {t['hud_split']} {split_label} · {t['hud_base']} {session_label} · FIA {custom_harvest_mj:.1f} MJ/{t['unit_lap']} · {int(custom_ice_kw)} kW ICE · {int(custom_power_kw)} kW MGU-K
         </div>
       </div>
       <div class="hud-badge" style="color:{ers_color};">
@@ -453,16 +710,68 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# 6. Tarjetas de KPIs principales (4 columnas)
+# 6. Tarjetas de KPIs principales (4 columnas personalizadas con tooltips)
 delta_vs_eco = res_sac["mean_lap_s"] - res_eco["mean_lap_s"]
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("Tiempo medio (SAC)", f"{res_sac['mean_lap_s']:.3f} s/v", f"{delta_vs_eco:+.3f} s vs Eco", delta_color="inverse")
-col2.metric("Pasos batería agotada", f"{res_sac['depleted_steps']}", f"Ataque: {res_atk['depleted_steps']}", delta_color="off")
-col3.metric(f"SoC final (V{n_laps})", f"{res_sac['soc_last_mj']:.2f} MJ", "Objetivo: 2.00 MJ", delta_color="off")
-col4.metric("Suavidad MGU-K (|Δp|)", f"{res_sac['smoothness_kw']:.1f} kW", f"Sesión base: {pack['session_used']}", delta_color="off")
+delta_race_s = delta_vs_eco * n_laps
+total_steps = max(1, len(res_sac["last_lap_dist_m"]) * n_laps)
+dep_sac_pct = (res_sac["depleted_steps"] / total_steps) * 100.0
+dep_atk_pct = (res_atk["depleted_steps"] / total_steps) * 100.0
+
+lap_str = format_lap_time(res_sac["mean_lap_s"])
+eco_delta_cls = "good" if delta_vs_eco < 0 else ("bad" if delta_vs_eco > 0 else "")
+race_delta_str = format_race_delta(delta_race_s)
+
+dep_val_str = "0 %" if res_sac["depleted_steps"] == 0 else f"{dep_sac_pct:.1f} %"
+dep_card_cls = "accent-green" if res_sac["depleted_steps"] == 0 else ("accent-amber" if dep_sac_pct < 2.0 else "accent-red")
+dep_sub_str = t["kpi_dep_sub"].format(pct=dep_atk_pct)
+
+real_med_kpi = pack.get("real_median_lap_s", float("nan"))
+if np.isfinite(real_med_kpi) and real_med_kpi > 0:
+    err_real_pct = ((res_sac["mean_lap_s"] - real_med_kpi) / real_med_kpi) * 100.0
+    real_val_str = f"{err_real_pct:+.2f} %"
+    real_sub_str = t["kpi_real_sub"].format(med=format_lap_time(real_med_kpi))
+    real_card_cls = "accent-green" if abs(err_real_pct) <= 3.0 else ("accent-amber" if abs(err_real_pct) <= 6.0 else "")
+else:
+    real_val_str = t["nd"]
+    real_sub_str = t["kpi_real_na"]
+    real_card_cls = ""
+
+render_kpi_grid(
+    [
+        {
+            "label": t["kpi_pace_lbl"],
+            "value": lap_str,
+            "sub": t["kpi_pace_sub"].format(delta=delta_vs_eco),
+            "tooltip": t["kpi_pace_tip"],
+            "sub_cls": eco_delta_cls,
+        },
+        {
+            "label": t["kpi_gain_lbl"],
+            "value": race_delta_str,
+            "sub": t["kpi_gain_sub"].format(n_laps=n_laps),
+            "tooltip": t["kpi_gain_tip"],
+        },
+        {
+            "label": t["kpi_dep_lbl"],
+            "value": dep_val_str,
+            "sub": dep_sub_str,
+            "tooltip": t["kpi_dep_tip"],
+            "card_cls": dep_card_cls,
+        },
+        {
+            "label": t["kpi_real_lbl"],
+            "value": real_val_str,
+            "sub": real_sub_str,
+            "tooltip": t["kpi_real_tip"],
+            "card_cls": real_card_cls,
+        },
+    ]
+)
 
 # 7. Funciones de visualización interactiva con Plotly
-def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_kw: float) -> go.Figure:
+def plot_full_lap_plotly(
+    res_sac: dict, res_eco: dict, gp_name: str, max_power_kw: float, t: dict[str, str]
+) -> go.Figure:
     """Construye una figura Plotly de 3 paneles sincronizados para la última vuelta.
 
     Args:
@@ -470,6 +779,7 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         res_eco (dict): Resultados de :func:`eval_policy` para la política Eco.
         gp_name (str): Nombre oficial del Gran Premio.
         max_power_kw (float): Límite de potencia MGU-K aplicado en la simulación (kW).
+        t (dict[str, str]): Diccionario de textos localizados.
 
     Returns:
         go.Figure: Figura interactiva con Velocidad, Potencia MGU-K y SoC sincronizados.
@@ -483,12 +793,8 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         rows=3,
         cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.06,
-        subplot_titles=(
-            "Velocidad (km/h) — SAC Generalista vs. Eco",
-            "Potencia MGU-K (kW) — Despliegue (+) vs. Regeneración (-)",
-            "Estado de carga de batería — SoC (MJ)",
-        ),
+        vertical_spacing=0.11,
+        subplot_titles=(t["g1_sub1"], t["g1_sub2"], t["g1_sub3"]),
     )
 
     # Panel 1: Velocidad
@@ -496,7 +802,7 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         go.Scatter(
             x=dist,
             y=res_sac["last_lap_speed_kmh"],
-            name="Velocidad SAC",
+            name=t["g1_tr_sac"],
             line=dict(color=COLORS["tele_cyan"], width=2.4),
             hovertemplate="%{x:.0f} m | %{y:.1f} km/h<extra>SAC</extra>",
         ),
@@ -507,7 +813,7 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         go.Scatter(
             x=dist,
             y=res_eco["last_lap_speed_kmh"],
-            name="Velocidad Eco",
+            name=t["g1_tr_eco"],
             line=dict(color=COLORS["text_muted"], width=1.4, dash="dot"),
             hovertemplate="%{x:.0f} m | %{y:.1f} km/h<extra>Eco</extra>",
         ),
@@ -520,10 +826,10 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         go.Bar(
             x=dist,
             y=p_deploy,
-            name="Despliegue (+kW)",
+            name=t["g1_tr_dep"],
             marker_color=COLORS["f1_red"],
             opacity=0.90,
-            hovertemplate="%{x:.0f} m | +%{y:.0f} kW<extra>Despliegue</extra>",
+            hovertemplate=f"%{{x:.0f}} m | +%{{y:.0f}} kW<extra>{t['g1_hv_dep']}</extra>",
         ),
         row=2,
         col=1,
@@ -532,10 +838,10 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         go.Bar(
             x=dist,
             y=p_harvest,
-            name="Regeneración (-kW)",
+            name=t["g1_tr_harv"],
             marker_color=COLORS["ers_green"],
             opacity=0.88,
-            hovertemplate="%{x:.0f} m | %{y:.0f} kW<extra>Recarga</extra>",
+            hovertemplate=f"%{{x:.0f}} m | %{{y:.0f}} kW<extra>{t['g1_hv_harv']}</extra>",
         ),
         row=2,
         col=1,
@@ -548,7 +854,7 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         go.Scatter(
             x=dist,
             y=res_sac["last_lap_soc_mj"],
-            name="SoC batería (MJ)",
+            name=t["g1_tr_soc"],
             fill="tozeroy",
             line=dict(color=COLORS["warn_amber"], width=2.3),
             fillcolor="rgba(245, 158, 11, 0.18)",
@@ -575,23 +881,30 @@ def plot_full_lap_plotly(res_sac: dict, res_eco: dict, gp_name: str, max_power_k
         col=1,
     )
     fig.update_xaxes(gridcolor="rgba(255,255,255,0.05)")
-    fig.update_xaxes(title_text="Distancia en la vuelta (m)", row=3, col=1)
+    fig.update_xaxes(title_text=t["g1_xaxis"], row=3, col=1)
 
+    fig.update_annotations(yshift=12, font=dict(size=15, color=COLORS["text_main"], family=FONT_DISPLAY))
     fig.update_layout(
-        title=dict(text=f"Telemetría de última vuelta — {gp_name}", font=dict(color=COLORS["text_main"])),
+        title=dict(
+            text=t["g1_title"].format(gp_name=gp_name),
+            y=0.985,
+            font=dict(color=COLORS["text_main"], size=20, family=FONT_DISPLAY),
+        ),
         paper_bgcolor=COLORS["bg_panel"],
         plot_bgcolor=COLORS["bg_dark"],
-        font=dict(color=COLORS["text_main"], family="Segoe UI, system-ui, sans-serif"),
-        height=720,
+        font=dict(color=COLORS["text_main"], family=FONT_BODY),
+        height=920,
         barmode="overlay",
         hovermode="x unified",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
-        margin=dict(l=55, r=25, t=85, b=45),
+        legend=dict(orientation="h", yanchor="bottom", y=1.065, xanchor="right", x=1.0),
+        margin=dict(l=60, r=25, t=145, b=50),
     )
     return fig
 
 
-def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_name: str) -> go.Figure:
+def plot_race_evolution_plotly(
+    res_sac: dict, res_eco: dict, res_atk: dict, gp_name: str, t: dict[str, str]
+) -> go.Figure:
     """Construye una figura Plotly de 2 paneles para la evolución multi-vuelta.
 
     Args:
@@ -599,6 +912,7 @@ def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_n
         res_eco (dict): Resultados de la política Eco (-1.0).
         res_atk (dict): Resultados de la política Ataque (+1.0).
         gp_name (str): Nombre oficial del Gran Premio.
+        t (dict[str, str]): Diccionario de textos localizados.
 
     Returns:
         go.Figure: Figura interactiva con SoC por vuelta y tiempos por vuelta.
@@ -609,11 +923,8 @@ def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_n
         rows=2,
         cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.09,
-        subplot_titles=(
-            "Estado de batería al cruzar meta — SoC (MJ)",
-            "Ritmo de carrera — Tiempo por vuelta (s) con consumo de combustible",
-        ),
+        vertical_spacing=0.14,
+        subplot_titles=(t["g2_sub1"], t["g2_sub2"]),
     )
 
     # Panel 1: SoC por vuelta
@@ -621,9 +932,9 @@ def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_n
         go.Scatter(
             x=laps,
             y=res_sac["soc_by_lap"],
-            name="SAC Generalista",
+            name=t["g2_tr_sac"],
             line=dict(color=COLORS["tele_cyan"], width=2.6),
-            hovertemplate="V%{x} | %{y:.2f} MJ<extra>SAC</extra>",
+            hovertemplate="L%{x} | %{y:.2f} MJ<extra>SAC</extra>",
         ),
         row=1,
         col=1,
@@ -632,9 +943,9 @@ def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_n
         go.Scatter(
             x=laps,
             y=res_eco["soc_by_lap"],
-            name="Eco (-1.0)",
-            line=dict(color=COLORS["ers_green"], width=1.6, dash="dash"),
-            hovertemplate="V%{x} | %{y:.2f} MJ<extra>Eco</extra>",
+            name=t["g2_tr_eco"],
+            line=dict(color=COLORS["ers_green"], width=1.8, dash="dash"),
+            hovertemplate="L%{x} | %{y:.2f} MJ<extra>Eco</extra>",
         ),
         row=1,
         col=1,
@@ -643,24 +954,23 @@ def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_n
         go.Scatter(
             x=laps,
             y=res_atk["soc_by_lap"],
-            name="Ataque (+1.0)",
-            line=dict(color=COLORS["f1_red"], width=1.6, dash="dot"),
-            hovertemplate="V%{x} | %{y:.2f} MJ<extra>Ataque</extra>",
+            name=t["g2_tr_atk"],
+            line=dict(color="#ff4d4d", width=2.1, dash="dashdot"),
+            hovertemplate=f"L%{{x}} | %{{y:.2f}} MJ<extra>{t['g2_tr_atk']}</extra>",
         ),
         row=1,
         col=1,
     )
-    fig.add_hline(y=SOC_TARGET_MJ, line_dash="dash", line_color=COLORS["warn_amber"], opacity=0.65, row=1, col=1)
 
     # Panel 2: Tiempos por vuelta
     fig.add_trace(
         go.Scatter(
             x=laps,
             y=res_sac["lap_times"],
-            name="SAC (tiempo)",
+            name="SAC",
             showlegend=False,
             line=dict(color=COLORS["tele_cyan"], width=2.6),
-            hovertemplate="V%{x} | %{y:.3f} s<extra>SAC</extra>",
+            hovertemplate="L%{x} | %{y:.3f} s<extra>SAC</extra>",
         ),
         row=2,
         col=1,
@@ -669,10 +979,10 @@ def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_n
         go.Scatter(
             x=laps,
             y=res_eco["lap_times"],
-            name="Eco (tiempo)",
+            name="Eco",
             showlegend=False,
-            line=dict(color=COLORS["ers_green"], width=1.6, dash="dash"),
-            hovertemplate="V%{x} | %{y:.3f} s<extra>Eco</extra>",
+            line=dict(color=COLORS["ers_green"], width=1.8, dash="dash"),
+            hovertemplate="L%{x} | %{y:.3f} s<extra>Eco</extra>",
         ),
         row=2,
         col=1,
@@ -681,35 +991,51 @@ def plot_race_evolution_plotly(res_sac: dict, res_eco: dict, res_atk: dict, gp_n
         go.Scatter(
             x=laps,
             y=res_atk["lap_times"],
-            name="Ataque (tiempo)",
+            name=t["g2_tr_atk"],
             showlegend=False,
-            line=dict(color=COLORS["f1_red"], width=1.6, dash="dot"),
-            hovertemplate="V%{x} | %{y:.3f} s<extra>Ataque</extra>",
+            line=dict(color="#ff4d4d", width=2.1, dash="dashdot"),
+            hovertemplate=f"L%{{x}} | %{{y:.3f}} s<extra>{t['g2_tr_atk']}</extra>",
         ),
         row=2,
         col=1,
     )
 
     fig.update_yaxes(title_text="SoC (MJ)", range=[-0.1, SOC_MAX_MJ + 0.25], gridcolor="rgba(255,255,255,0.06)", row=1, col=1)
-    fig.update_yaxes(title_text="Tiempo (s)", gridcolor="rgba(255,255,255,0.06)", row=2, col=1)
+    fig.update_yaxes(title_text=t["g2_yaxis_time"], gridcolor="rgba(255,255,255,0.06)", row=2, col=1)
     fig.update_xaxes(gridcolor="rgba(255,255,255,0.05)")
-    fig.update_xaxes(title_text="Número de vuelta", row=2, col=1)
+    fig.update_xaxes(title_text=t["g2_xaxis"], row=2, col=1)
 
+    fig.update_annotations(yshift=12, font=dict(size=15, color=COLORS["text_main"], family=FONT_DISPLAY))
+    fig.add_hline(
+        y=SOC_TARGET_MJ,
+        line_dash="dash",
+        line_color=COLORS["warn_amber"],
+        opacity=0.70,
+        annotation_text=t["g2_soc_target"].format(target=SOC_TARGET_MJ),
+        annotation_position="top right",
+        annotation_font=dict(color=COLORS["warn_amber"], size=11, family=FONT_BODY),
+        row=1,
+        col=1,
+    )
     fig.update_layout(
-        title=dict(text=f"Evolución de carrera ({len(laps)} vueltas) — {gp_name}", font=dict(color=COLORS["text_main"])),
+        title=dict(
+            text=t["g2_title"].format(n_laps=len(laps), gp_name=gp_name),
+            y=0.98,
+            font=dict(color=COLORS["text_main"], size=20, family=FONT_DISPLAY),
+        ),
         paper_bgcolor=COLORS["bg_panel"],
         plot_bgcolor=COLORS["bg_dark"],
-        font=dict(color=COLORS["text_main"], family="Segoe UI, system-ui, sans-serif"),
-        height=640,
+        font=dict(color=COLORS["text_main"], family=FONT_BODY),
+        height=770,
         hovermode="x unified",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
-        margin=dict(l=55, r=25, t=85, b=45),
+        legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="right", x=1.0),
+        margin=dict(l=60, r=25, t=140, b=50),
     )
     return fig
 
 
 def plot_real_validation_plotly(
-    res_sac: dict, res_eco: dict, pack: dict, gp_name: str
+    res_sac: dict, res_eco: dict, pack: dict, gp_name: str, t: dict[str, str]
 ) -> tuple[go.Figure, go.Figure | None]:
     """Construye las gráficas de validación frente a telemetría real F1 2026.
 
@@ -718,6 +1044,7 @@ def plot_real_validation_plotly(
         res_eco (dict): Resultados simulados de la política Eco.
         pack (dict): Paquete del circuito con telemetría y tiempos reales.
         gp_name (str): Nombre oficial del Gran Premio.
+        t (dict[str, str]): Diccionario de textos localizados.
 
     Returns:
         tuple[go.Figure, go.Figure | None]: Figura de comparación de velocidad vuelta
@@ -732,7 +1059,7 @@ def plot_real_validation_plotly(
         go.Scatter(
             x=dist,
             y=v_real,
-            name="F1 2026 Real (mediana)",
+            name=t["g3_tr_real"],
             line=dict(color=COLORS["warn_amber"], width=2.2, dash="dash"),
             hovertemplate="%{x:.0f} m | %{y:.1f} km/h<extra>Real F1</extra>",
         )
@@ -741,7 +1068,7 @@ def plot_real_validation_plotly(
         go.Scatter(
             x=dist,
             y=v_sim,
-            name="Simulador SAC",
+            name=t["g3_tr_sim"],
             line=dict(color=COLORS["tele_cyan"], width=2.4),
             fill="tonexty",
             fillcolor="rgba(56, 189, 248, 0.12)",
@@ -749,30 +1076,47 @@ def plot_real_validation_plotly(
         )
     )
     fig_speed.update_layout(
-        title=dict(text=f"Perfil de velocidad: Simulador SAC vs. F1 2026 Real — {gp_name}", font=dict(color=COLORS["text_main"])),
-        xaxis=dict(title="Distancia en la vuelta (m)", gridcolor="rgba(255,255,255,0.05)"),
-        yaxis=dict(title="Velocidad (km/h)", gridcolor="rgba(255,255,255,0.06)"),
+        title=dict(
+            text=t["g3_title"].format(gp_name=gp_name),
+            y=0.96,
+            font=dict(color=COLORS["text_main"], size=19, family=FONT_DISPLAY),
+        ),
+        xaxis=dict(title=t["g3_xaxis"], gridcolor="rgba(255,255,255,0.05)"),
+        yaxis=dict(title=t["g3_yaxis"], gridcolor="rgba(255,255,255,0.06)"),
         paper_bgcolor=COLORS["bg_panel"],
         plot_bgcolor=COLORS["bg_dark"],
-        font=dict(color=COLORS["text_main"], family="Segoe UI, system-ui, sans-serif"),
-        height=390,
+        font=dict(color=COLORS["text_main"], family=FONT_BODY),
+        height=480,
         hovermode="x unified",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
-        margin=dict(l=55, r=25, t=70, b=45),
+        legend=dict(orientation="h", yanchor="bottom", y=1.07, xanchor="right", x=1.0),
+        margin=dict(l=60, r=25, t=115, b=50),
     )
 
     real_laps = pack.get("real_lap_times", np.array([]))
     fig_hist = None
     if len(real_laps) >= 5:
+        counts, edges = np.histogram(real_laps, bins=24)
+        centers = 0.5 * (edges[:-1] + edges[1:])
+        widths = np.diff(edges) * 0.94
+        real_med_val = float(pack["real_median_lap_s"])
+        bar_fills = [
+            "rgba(56, 189, 248, 0.42)" if c <= real_med_val else "rgba(245, 158, 11, 0.34)"
+            for c in centers
+        ]
+        bar_lines = [
+            "rgba(56, 189, 248, 0.85)" if c <= real_med_val else "rgba(245, 158, 11, 0.78)"
+            for c in centers
+        ]
+
         fig_hist = go.Figure()
         fig_hist.add_trace(
-            go.Histogram(
-                x=real_laps,
-                nbinsx=28,
-                name="Vueltas reales F1 2026",
-                marker_color="rgba(148, 163, 184, 0.45)",
-                marker_line_color="rgba(241, 245, 249, 0.25)",
-                marker_line_width=1,
+            go.Bar(
+                x=centers,
+                y=counts,
+                width=widths,
+                name="F1 2026",
+                marker=dict(color=bar_fills, line=dict(color=bar_lines, width=1.2)),
+                hovertemplate=t["g4_hover"],
             )
         )
         fig_hist.add_vline(
@@ -780,69 +1124,72 @@ def plot_real_validation_plotly(
             line_dash="dash",
             line_color=COLORS["warn_amber"],
             line_width=2.2,
-            annotation_text=f"Mediana real ({pack['real_median_lap_s']:.2f} s)",
-            annotation_position="top right",
-            annotation_font_color=COLORS["warn_amber"],
+            annotation_text=t["g4_med_ann"].format(t=format_lap_time(pack["real_median_lap_s"])),
+            annotation_position="top",
+            annotation_yshift=4,
+            annotation_font=dict(color=COLORS["warn_amber"], size=11, family=FONT_BODY),
+            annotation_bgcolor="rgba(11, 15, 23, 0.88)",
+            annotation_bordercolor="rgba(245, 158, 11, 0.50)",
+            annotation_borderpad=4,
         )
         fig_hist.add_vline(
             x=res_sac["mean_lap_s"],
             line_color=COLORS["tele_cyan"],
             line_width=2.8,
-            annotation_text=f"SAC ({res_sac['mean_lap_s']:.2f} s)",
+            annotation_text=f"SAC ({format_lap_time(res_sac['mean_lap_s'])})",
             annotation_position="top left",
-            annotation_font_color=COLORS["tele_cyan"],
+            annotation_xshift=-6,
+            annotation_yshift=-26,
+            annotation_font=dict(color=COLORS["tele_cyan"], size=11, family=FONT_BODY),
+            annotation_bgcolor="rgba(11, 15, 23, 0.88)",
+            annotation_bordercolor="rgba(56, 189, 248, 0.55)",
+            annotation_borderpad=4,
         )
         fig_hist.add_vline(
             x=res_eco["mean_lap_s"],
             line_dash="dot",
             line_color=COLORS["ers_green"],
-            line_width=2.0,
-            annotation_text=f"Eco ({res_eco['mean_lap_s']:.2f} s)",
-            annotation_position="bottom right",
-            annotation_font_color=COLORS["ers_green"],
+            line_width=2.2,
+            annotation_text=f"Eco ({format_lap_time(res_eco['mean_lap_s'])})",
+            annotation_position="top right",
+            annotation_xshift=6,
+            annotation_yshift=-26,
+            annotation_font=dict(color=COLORS["ers_green"], size=11, family=FONT_BODY),
+            annotation_bgcolor="rgba(11, 15, 23, 0.88)",
+            annotation_bordercolor="rgba(0, 230, 118, 0.50)",
+            annotation_borderpad=4,
         )
         fig_hist.update_layout(
             title=dict(
-                text=f"Distribución de tiempos de vuelta reales ({len(real_laps)} vueltas limpias) — {gp_name}",
-                font=dict(color=COLORS["text_main"]),
+                text=t["g4_title"].format(n=len(real_laps), gp_name=gp_name),
+                y=0.95,
+                font=dict(color=COLORS["text_main"], size=19, family=FONT_DISPLAY),
             ),
-            xaxis=dict(title="Tiempo de vuelta (s)", gridcolor="rgba(255,255,255,0.05)"),
-            yaxis=dict(title="Frecuencia", gridcolor="rgba(255,255,255,0.06)"),
+            xaxis=dict(title=t["g4_xaxis"], gridcolor="rgba(255,255,255,0.05)"),
+            yaxis=dict(title=t["g4_yaxis"], gridcolor="rgba(255,255,255,0.06)"),
             paper_bgcolor=COLORS["bg_panel"],
             plot_bgcolor=COLORS["bg_dark"],
-            font=dict(color=COLORS["text_main"], family="Segoe UI, system-ui, sans-serif"),
-            height=340,
+            font=dict(color=COLORS["text_main"], family=FONT_BODY),
+            height=420,
             showlegend=False,
-            margin=dict(l=55, r=25, t=70, b=45),
+            margin=dict(l=60, r=25, t=90, b=50),
         )
 
     return fig_speed, fig_hist
 
 
 # 8. Pestañas de análisis (100 % enfocadas a la simulación actual)
-tab_lap, tab_pu, tab_race, tab_real, tab_table = st.tabs(
-    [
-        "Telemetría de vuelta completa",
-        "Animación Power Unit (en vivo)",
-        "Evolución de carrera",
-        "Validación vs. F1 Real",
-        "Tabla comparativa",
-    ]
+tab_lap, tab_pu, tab_race, tab_real = st.tabs(
+    [t["tab_lap"], t["tab_pu"], t["tab_race"], t["tab_real"]]
 )
 
 with tab_lap:
-    st.caption(
-        "Haz clic y arrastra sobre cualquier tramo para hacer zoom sincronizado en los 3 paneles "
-        "(doble clic para restablecer)."
-    )
-    fig_lap = plot_full_lap_plotly(res_sac, res_eco, gp_name, custom_power_kw)
+    st.caption(t["cap_lap"])
+    fig_lap = plot_full_lap_plotly(res_sac, res_eco, gp_name, custom_power_kw, t)
     st.plotly_chart(fig_lap, use_container_width=True)
 
 with tab_pu:
-    st.caption(
-        "Reproducción animada de la Unidad de Potencia 2026 conectada a la última vuelta simulada "
-        f"de {gp_name}: observa los cambios entre Despliegue, Super-Clipping, Solo ICE y Frenada Regenerativa."
-    )
+    st.caption(t["cap_pu"].format(gp_name=gp_name))
     cmap = get_circuit_maps().get(str(selected_round), {})
     pu_html = build_pu_animation_html(
         dist_m=res_sac["last_lap_dist_m"].tolist(),
@@ -855,22 +1202,70 @@ with tab_pu:
         ice_power_kw=custom_ice_kw,
         track_x=cmap.get("x"),
         track_y=cmap.get("y"),
+        lang=lang,
     )
-    components.html(pu_html, height=1120, scrolling=False)
+    components.html(pu_html, height=680, scrolling=True)
 
 with tab_race:
-    st.caption(
-        "Compara cómo gestiona la batería el agente SAC frente a Eco y Ataque a lo largo de la carrera "
-        "(observa el colapso de Ataque al agotar el SoC y la mejora progresiva al quemar combustible)."
-    )
-    fig_race = plot_race_evolution_plotly(res_sac, res_eco, res_atk, gp_name)
+    st.caption(t["cap_race"])
+    fig_race = plot_race_evolution_plotly(res_sac, res_eco, res_atk, gp_name, t)
     st.plotly_chart(fig_race, use_container_width=True)
 
-with tab_real:
-    st.caption(
-        "Validación física directa comparando la vuelta simulada por el agente SAC frente a los datos "
-        f"reales de telemetría y tiempos de carrera F1 2026 de {gp_name}."
+    st.markdown(t["tbl_heading"].format(gp_name=gp_name, n_laps=n_laps))
+    col_delta = t["tbl_col_delta"]
+    col_dep = t["tbl_col_dep"]
+    col_soc_mean = t["tbl_col_soc_mean"]
+    col_soc_end = t["tbl_col_soc_end"].format(n_laps=n_laps)
+    col_smooth = t["tbl_col_smooth"]
+    df_summary = pd.DataFrame(
+        [
+            {
+                t["tbl_col_strat"]: t["tbl_row_sac"],
+                t["tbl_col_pace"]: format_lap_time(res_sac["mean_lap_s"]),
+                col_delta: round(res_sac["mean_lap_s"] - res_eco["mean_lap_s"], 3),
+                t["tbl_col_gain"]: format_race_delta((res_sac["mean_lap_s"] - res_eco["mean_lap_s"]) * n_laps),
+                col_dep: round((res_sac["depleted_steps"] / total_steps) * 100.0, 2),
+                col_soc_mean: round(res_sac["soc_mean_mj"], 2),
+                col_soc_end: round(res_sac["soc_last_mj"], 2),
+                col_smooth: round(res_sac["smoothness_kw"], 1),
+            },
+            {
+                t["tbl_col_strat"]: t["tbl_row_eco"],
+                t["tbl_col_pace"]: format_lap_time(res_eco["mean_lap_s"]),
+                col_delta: 0.0,
+                t["tbl_col_gain"]: "0.0 s",
+                col_dep: round((res_eco["depleted_steps"] / total_steps) * 100.0, 2),
+                col_soc_mean: round(res_eco["soc_mean_mj"], 2),
+                col_soc_end: round(res_eco["soc_last_mj"], 2),
+                col_smooth: round(res_eco["smoothness_kw"], 1),
+            },
+            {
+                t["tbl_col_strat"]: t["tbl_row_atk"],
+                t["tbl_col_pace"]: format_lap_time(res_atk["mean_lap_s"]),
+                col_delta: round(res_atk["mean_lap_s"] - res_eco["mean_lap_s"], 3),
+                t["tbl_col_gain"]: format_race_delta((res_atk["mean_lap_s"] - res_eco["mean_lap_s"]) * n_laps),
+                col_dep: round((res_atk["depleted_steps"] / total_steps) * 100.0, 2),
+                col_soc_mean: round(res_atk["soc_mean_mj"], 2),
+                col_soc_end: round(res_atk["soc_last_mj"], 2),
+                col_smooth: round(res_atk["smoothness_kw"], 1),
+            },
+        ]
     )
+    st.dataframe(
+        df_summary,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            col_delta: st.column_config.NumberColumn(format="%+.3f s"),
+            col_dep: st.column_config.NumberColumn(format="%.2f %%"),
+            col_soc_mean: st.column_config.NumberColumn(format="%.2f MJ"),
+            col_soc_end: st.column_config.NumberColumn(format="%.2f MJ"),
+            col_smooth: st.column_config.NumberColumn(format="%.1f kW"),
+        },
+    )
+
+with tab_real:
+    st.caption(t["cap_real"].format(gp_name=gp_name))
     v_sim = res_sac["last_lap_speed_kmh"]
     v_real = pack["speed_mean"]
     corr_v = float(np.corrcoef(v_sim, v_real)[0, 1]) if len(v_sim) > 2 else float("nan")
@@ -878,98 +1273,56 @@ with tab_real:
     real_med = pack.get("real_median_lap_s", float("nan"))
     real_p10 = pack.get("real_p10_lap_s", float("nan"))
 
-    r1, r2, r3, r4 = st.columns(4)
-    if not np.isnan(real_med):
+    if np.isfinite(real_med) and real_med > 0:
         err_med_pct = ((res_sac["mean_lap_s"] - real_med) / real_med) * 100.0
-        r1.metric("Mediana real F1 2026", f"{real_med:.2f} s/v", f"SAC: {err_med_pct:+.2f} %", delta_color="off")
+        med_val = format_lap_time(real_med)
+        med_sub = t["val_med_sub"].format(err=err_med_pct)
     else:
-        r1.metric("Mediana real F1 2026", "N/D")
+        med_val, med_sub = t["nd"], t["val_no_data"]
 
-    if not np.isnan(real_p10):
+    if np.isfinite(real_p10) and real_p10 > 0:
         err_p10_pct = ((res_sac["mean_lap_s"] - real_p10) / real_p10) * 100.0
-        r2.metric("Ritmo real p10 (cabeza)", f"{real_p10:.2f} s/v", f"SAC: {err_p10_pct:+.2f} %", delta_color="off")
+        p10_val = format_lap_time(real_p10)
+        p10_sub = t["val_p10_sub"].format(err=err_p10_pct)
     else:
-        r2.metric("Ritmo real p10 (cabeza)", "N/D")
+        p10_val, p10_sub = t["nd"], t["val_no_data"]
 
-    r3.metric("Correlación velocidad (r)", f"{corr_v:.4f}", "Perfil vuelta completa", delta_color="off")
-    r4.metric("MAE velocidad", f"{mae_v:.1f} km/h", f"Sesión: {pack['session_used']}", delta_color="off")
+    render_kpi_grid(
+        [
+            {
+                "label": t["val_med_lbl"],
+                "value": med_val,
+                "sub": med_sub,
+                "tooltip": t["val_med_tip"],
+            },
+            {
+                "label": t["val_p10_lbl"],
+                "value": p10_val,
+                "sub": p10_sub,
+                "tooltip": t["val_p10_tip"],
+            },
+            {
+                "label": t["val_corr_lbl"],
+                "value": f"{corr_v:.4f}",
+                "sub": t["val_corr_sub"],
+                "tooltip": t["val_corr_tip"],
+                "card_cls": "accent-green",
+            },
+            {
+                "label": t["val_mae_lbl"],
+                "value": f"{mae_v:.1f} km/h",
+                "sub": t["val_mae_sub"].format(session=session_label),
+                "tooltip": t["val_mae_tip"],
+            },
+        ]
+    )
 
-    fig_speed_real, fig_hist_real = plot_real_validation_plotly(res_sac, res_eco, pack, gp_name)
+    fig_speed_real, fig_hist_real = plot_real_validation_plotly(res_sac, res_eco, pack, gp_name, t)
     st.plotly_chart(fig_speed_real, use_container_width=True)
     if fig_hist_real is not None:
         st.plotly_chart(fig_hist_real, use_container_width=True)
     else:
-        st.info("No hay suficientes vueltas limpias en el archivo para dibujar el histograma de tiempos reales.")
+        st.info(t["g4_no_hist"])
 
-    with st.expander("Metodología y criterios de validación física", expanded=True):
-        st.markdown(
-            """
-            Esta pestaña contrasta la simulación del agente **SAC Generalista** frente a los registros reales de la
-            temporada **F1 2026** contenidos en el dataset. Para interpretar correctamente cada métrica conviene
-            tener en cuenta cuatro aspectos del modelado:
-
-            1. **Validación principal sin anclaje (tiempos de vuelta e histograma):**
-               El tiempo medio simulado (`s/v`) se obtiene integrando paso a paso el tiempo base del **Gemelo Digital
-               PIML** (LightGBM 100 % causal), la variación cinemática generada por el **MGU-K** (`delta_a`) y el efecto
-               del consumo de combustible (`100 kg → 0 kg`). El simulador **nunca recibe el `LapTime_s` real como entrada**.
-               El histograma muestra únicamente vueltas limpias de carrera (filtrando pit-stops y Safety Car) y compara el
-               ritmo del agente tanto con la **mediana real** (ritmo medio de parrilla con tráfico) como con el **percentil
-               `p10`** (ritmo de cabeza con pista limpia).
-
-            2. **Resolución de micro-sectores (`50 m`) y suavizado de la referencia real:**
-               La curva *"F1 2026 Real (mediana)"* se construye agregando la telemetría de toda la parrilla en bloques
-               espaciales de `50 m` (~90–120 puntos por vuelta). Por eso resulta más suave que una vuelta individual bruta
-               de un solo piloto (donde hay picos muy estrechos en el vértice de cada curva, rebufos y variaciones de agarre).
-
-            3. **Estabilidad numérica en carrera completa (anclaje `70/30` de velocidad):**
-               Sin un modelo propietario de neumáticos, carga aerodinámica y agarre lateral por equipo, dejar la velocidad
-               completamente libre (*open-loop*) durante ~5.000 pasos consecutivos provocaría deriva acumulada. Por ello,
-               en cada micro-sector la velocidad de estado se actualiza como `0.7 × velocidad_mediana_trazado + 0.3 ×
-               velocidad_física_PIML_MGUK`. En consecuencia, la **correlación `r` y el `MAE` de velocidad** verifican que
-               el bucle cerrado es coherente y no diverge, mientras que el **tiempo de vuelta frente a la distribución real**
-               constituye la prueba física más exigente.
-
-            4. **Control automático de calidad de telemetría (`R → Q`):**
-               Por defecto se emplea la sesión de carrera (`R`). Si una ronda presenta telemetría de carrera incompleta o
-               degradada (`< 500` filas, deceleración nula o `> 50 %` de sectores en frenada, como ocurre en R11 Hungría),
-               el entorno cambia automáticamente a la sesión de clasificación (`Q`), indicándolo en la tarjeta `Sesión`.
-            """
-        )
-
-with tab_table:
-    st.subheader(f"Comparativa de estrategias — {gp_name} ({n_laps} vueltas)")
-    df_summary = pd.DataFrame(
-        [
-            {
-                "Estrategia": "SAC Generalista (RL continuo)",
-                "Tiempo medio (s/v)": round(res_sac["mean_lap_s"], 3),
-                "Tiempo total (s)": round(res_sac["total_time_s"], 2),
-                "Delta vs Eco (s/v)": round(res_sac["mean_lap_s"] - res_eco["mean_lap_s"], 3),
-                "Pasos agotados": res_sac["depleted_steps"],
-                "SoC medio (MJ)": round(res_sac["soc_mean_mj"], 2),
-                f"SoC V{n_laps} (MJ)": round(res_sac["soc_last_mj"], 2),
-                "Suavidad |Δp| (kW)": round(res_sac["smoothness_kw"], 1),
-            },
-            {
-                "Estrategia": "Eco constante (a = -1.0)",
-                "Tiempo medio (s/v)": round(res_eco["mean_lap_s"], 3),
-                "Tiempo total (s)": round(res_eco["total_time_s"], 2),
-                "Delta vs Eco (s/v)": 0.0,
-                "Pasos agotados": res_eco["depleted_steps"],
-                "SoC medio (MJ)": round(res_eco["soc_mean_mj"], 2),
-                f"SoC V{n_laps} (MJ)": round(res_eco["soc_last_mj"], 2),
-                "Suavidad |Δp| (kW)": round(res_eco["smoothness_kw"], 1),
-            },
-            {
-                "Estrategia": "Ataque constante (a = +1.0)",
-                "Tiempo medio (s/v)": round(res_atk["mean_lap_s"], 3),
-                "Tiempo total (s)": round(res_atk["total_time_s"], 2),
-                "Delta vs Eco (s/v)": round(res_atk["mean_lap_s"] - res_eco["mean_lap_s"], 3),
-                "Pasos agotados": res_atk["depleted_steps"],
-                "SoC medio (MJ)": round(res_atk["soc_mean_mj"], 2),
-                f"SoC V{n_laps} (MJ)": round(res_atk["soc_last_mj"], 2),
-                "Suavidad |Δp| (kW)": round(res_atk["smoothness_kw"], 1),
-            },
-        ]
-    )
-    st.dataframe(df_summary, use_container_width=True, hide_index=True)
+    with st.expander(t["val_exp_title"], expanded=False):
+        st.markdown(t["val_exp_md"])

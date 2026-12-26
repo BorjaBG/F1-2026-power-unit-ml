@@ -111,7 +111,7 @@ def build_circuit_pack(df_circuit: pd.DataFrame, round_num: int, piml_model) -> 
         df_circuit (pd.DataFrame): Telemetría del circuito ya preparada con
             :func:`src.utils.surrogate.prepare_piml_features`.
         round_num (int): Número de ronda del calendario F1 2026 (1 a 23).
-        piml_model: Modelo sustituto LightGBM PIML cargado.
+        piml_model (Any): Modelo sustituto LightGBM PIML cargado.
 
     Returns:
         dict: Paquete ligero con ``sec_stats``, ``speed_grid``, ``preds``, ``t_ref``,

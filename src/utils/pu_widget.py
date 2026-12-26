@@ -2,6 +2,8 @@
 
 import json
 
+from src.utils.i18n import get_texts
+
 
 def build_pu_animation_html(
     dist_m: list[float],
@@ -14,6 +16,7 @@ def build_pu_animation_html(
     ice_power_kw: float = 400.0,
     track_x: list[float] | None = None,
     track_y: list[float] | None = None,
+    lang: str = "es",
 ) -> str:
     """Genera un reproductor HTML/SVG/JS interactivo del monoplaza F1 2026.
 
@@ -33,10 +36,25 @@ def build_pu_animation_html(
             Por defecto ``400.0``.
         track_x (list[float] | None, optional): Coordenadas X normalizadas del trazado real.
         track_y (list[float] | None, optional): Coordenadas Y normalizadas del trazado real.
+        lang (str, optional): Idioma de la interfaz del reproductor (``"es"`` o ``"en"``).
+            Por defecto ``"es"``.
 
     Returns:
         str: Documento HTML autocontenido listo para ``streamlit.components.v1.html``.
     """
+    html_lang = "en" if str(lang).lower().startswith("en") else "es"
+    t = get_texts(html_lang)
+    i18n_js = json.dumps(
+        {
+            "finish": t["pu_finish"],
+            "pause": t["pu_pause"],
+            "play": t["pu_play"],
+            "mode_brk": t["pu_mode_brk"],
+            "mode_clip": t["pu_mode_clip"],
+            "mode_dep": t["pu_mode_dep"],
+            "mode_ice": t["pu_mode_ice"],
+        }
+    )
     payload = json.dumps(
         {
             "dist": [round(float(x), 1) for x in dist_m],
@@ -52,15 +70,18 @@ def build_pu_animation_html(
     )
 
     return f"""<!DOCTYPE html>
-<html lang="es">
+<html lang="{html_lang}">
 <head>
 <meta charset="UTF-8" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;500;600;700&family=Oxanium:wght@500;600;700;800&display=swap" rel="stylesheet" />
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{
     background: #121826;
     color: #f1f5f9;
-    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
     padding: 16px;
   }}
   .wrap {{
@@ -83,7 +104,7 @@ def build_pu_animation_html(
     gap: 8px;
     padding: 6px 14px;
     border-radius: 20px;
-    font-family: "Consolas", monospace;
+    font-family: "Oxanium", "Consolas", monospace;
     font-size: 0.85rem;
     font-weight: 700;
     background: rgba(0, 230, 118, 0.14);
@@ -117,7 +138,7 @@ def build_pu_animation_html(
     border: 1px solid rgba(255,255,255,0.08);
     border-radius: 8px;
     padding: 8px 12px;
-    font-family: "Consolas", monospace;
+    font-family: "Oxanium", "Consolas", monospace;
   }}
   .t-lbl {{ font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }}
   .t-val {{ font-size: 1.15rem; font-weight: 800; color: #f1f5f9; margin-top: 2px; }}
@@ -147,28 +168,84 @@ def build_pu_animation_html(
     opacity: 1;
     box-shadow: 0 0 6px #ffffff;
   }}
+  .stage-grid {{
+    display: grid;
+    grid-template-columns: minmax(0, 1.58fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: stretch;
+    margin-bottom: 10px;
+  }}
+  @media (max-width: 900px) {{
+    .stage-grid {{
+      grid-template-columns: 1fr;
+    }}
+  }}
+  @media (max-width: 640px) {{
+    body {{
+      padding: 8px;
+    }}
+    .wrap {{
+      padding: 12px;
+    }}
+    .telemetry-strip {{
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }}
+    .t-box {{
+      padding: 7px 10px;
+    }}
+    .t-val {{
+      font-size: 1.02rem;
+    }}
+    .mode-pill {{
+      font-size: 0.75rem;
+      padding: 5px 10px;
+    }}
+    .btn {{
+      padding: 6px 12px;
+      font-size: 0.80rem;
+      min-width: 82px;
+    }}
+    #puSvg {{
+      max-height: 250px !important;
+    }}
+    #trackSvg {{
+      max-height: 240px !important;
+    }}
+  }}
+  .car-panel {{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 10px;
+    background: #101624;
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px;
+  }}
   .map-panel {{
-    margin-top: 14px;
-    padding: 12px 14px 8px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 12px 14px 10px 14px;
     background: #101624;
     border: 1px solid rgba(255,255,255,0.07);
     border-radius: 10px;
   }}
   .map-head {{
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
     margin-bottom: 6px;
-    font-family: "Consolas", monospace;
-    font-size: 0.76rem;
+    font-family: "Oxanium", "Consolas", monospace;
+    font-size: 0.74rem;
     color: #94a3b8;
   }}
   .map-legend {{
     display: flex;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
+    font-size: 0.72rem;
   }}
   .dot {{
     display: inline-block;
@@ -200,7 +277,7 @@ def build_pu_animation_html(
     border: 1px solid rgba(255,255,255,0.12);
     border-radius: 6px;
     padding: 6px 10px;
-    font-family: "Consolas", monospace;
+    font-family: "Oxanium", "Consolas", monospace;
     font-size: 0.8rem;
     cursor: pointer;
   }}
@@ -269,23 +346,42 @@ def build_pu_animation_html(
   .pu-svg.braking .brake-disc {{ opacity: 0.95; }}
   .pu-svg.braking .sp-1, .pu-svg.braking .sp-2, .pu-svg.braking .sp-3,
   .pu-svg.braking .sp-4, .pu-svg.braking .sp-5, .pu-svg.braking .sp-6 {{ opacity: 0.04; animation: none; }}
+  .pu-svg .mguk-stroke {{ stroke: #00e676; transition: stroke 0.2s; }}
+  .pu-svg .mguk-fill {{ fill: #00e676; transition: fill 0.2s; }}
+  .pu-svg.braking .mguk-stroke {{ stroke: #38bdf8; }}
+  .pu-svg.braking .mguk-fill {{ fill: #38bdf8; }}
+  .pu-svg.clipping .mguk-stroke {{ stroke: #f59e0b; }}
+  .pu-svg.clipping .mguk-fill {{ fill: #f59e0b; }}
+  .pu-svg.ice-only .mguk-stroke {{ stroke: #64748b; }}
+  .pu-svg.ice-only .mguk-fill {{ fill: #94a3b8; }}
+  .speed-group {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top-row">
-    <div id="modePill" class="mode-pill">● ACELERACIÓN · ICE + MGU-K</div>
-    <div style="font-family:Consolas,monospace; font-size:0.82rem; color:#94a3b8;">{gp_name}</div>
+    <div id="modePill" class="mode-pill">{t['pu_mode_dep']}0 kW)</div>
+    <div class="speed-group">
+      <button class="btn-sec" data-speed="1">{t['pu_1x']}</button>
+      <button class="btn-sec active" data-speed="2">2x</button>
+      <button class="btn-sec" data-speed="4">4x</button>
+    </div>
   </div>
 
   <div class="telemetry-strip">
-    <div class="t-box"><div class="t-lbl">Distancia</div><div id="valDist" class="t-val">0 m</div></div>
-    <div class="t-box"><div class="t-lbl">Velocidad</div><div id="valSpeed" class="t-val" style="color:#38bdf8;">0 km/h</div></div>
-    <div class="t-box"><div class="t-lbl">Potencia MGU-K</div><div id="valKw" class="t-val" style="color:#00e676;">0 kW</div></div>
-    <div class="t-box"><div class="t-lbl">Batería SoC</div><div id="valSoc" class="t-val" style="color:#f59e0b;">2.00 MJ</div></div>
+    <div class="t-box"><div class="t-lbl">{t['pu_dist']}</div><div id="valDist" class="t-val">0 m</div></div>
+    <div class="t-box"><div class="t-lbl">{t['pu_speed']}</div><div id="valSpeed" class="t-val" style="color:#38bdf8;">0 km/h</div></div>
+    <div class="t-box"><div class="t-lbl">{t['pu_mguk']}</div><div id="valKw" class="t-val" style="color:#00e676;">0 kW</div></div>
+    <div class="t-box"><div class="t-lbl">{t['pu_soc']}</div><div id="valSoc" class="t-val" style="color:#f59e0b;">2.00 MJ</div></div>
   </div>
 
-  <svg id="puSvg" class="pu-svg" viewBox="-50 24 842 302" style="width:100%; height:auto; max-height:445px; display:block; margin:0 auto;" xmlns="http://www.w3.org/2000/svg">
+  <div id="stageGrid" class="stage-grid">
+    <div class="car-panel">
+      <svg id="puSvg" class="pu-svg" viewBox="-50 24 842 302" style="width:100%; height:auto; max-height:390px; display:block; margin:0 auto;" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <filter id="glowGreen" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.6" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
       <filter id="glowRed" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.0" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
@@ -453,7 +549,7 @@ def build_pu_animation_html(
     <rect x="308" y="147" width="74" height="56" rx="7" fill="#0d1522" stroke="#38bdf8" stroke-width="2" filter="url(#glowCyan)" />
     <rect x="315" y="157" width="60" height="36" rx="3" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.35)" />
     <rect id="esFillBar" class="es-fill-bar" x="317" y="159" width="28" height="32" rx="2" fill="#38bdf8" />
-    <text x="345" y="137" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="700" font-family="Consolas, monospace">ES · 4.0 MJ</text>
+    <text x="345" y="137" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="700" font-family="Oxanium, Consolas, monospace">ES · 4.0 MJ</text>
 
     <!-- CABLE DE ALTA TENSIÓN ES <-> MGU-K -->
     <path d="M 345 203 L 345 273 L 476 273 L 476 257" fill="none" stroke-width="3.4" class="flow-elec" filter="url(#glowCyan)" />
@@ -539,7 +635,7 @@ def build_pu_animation_html(
         <circle cx="508" cy="204" r="2.2" fill="#1e293b" stroke="#cbd5e1" stroke-width="0.8" />
       </g>
 
-      <text x="470" y="96" text-anchor="middle" fill="#ff554d" font-size="11.5" font-weight="700" font-family="Consolas, monospace">ICE 1.6L V6 TURBO · ~{int(ice_power_kw)} kW</text>
+      <text x="462" y="90" text-anchor="middle" fill="#ff554d" font-size="11.5" font-weight="700" font-family="Oxanium, Consolas, monospace">ICE 1.6L V6 TURBO · ~{int(ice_power_kw)} kW</text>
     </g>
 
     <!-- TURBO (caracola con salida de escape trasera y rodete de álabes, sin solapar la caja) -->
@@ -558,58 +654,58 @@ def build_pu_animation_html(
         <path d="M 550.5 120.5 Q 555 122, 556 126 Q 557 130, 561.5 131.5" fill="none" stroke="#ff554d" stroke-width="1.4" />
         <circle cx="556" cy="126" r="2.8" fill="#f8fafc" stroke="#f59e0b" stroke-width="1" />
       </g>
-      <text x="556" y="106" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-weight="700" font-family="Consolas, monospace">TURBO</text>
+      <text x="572" y="106" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-weight="700" font-family="Oxanium, Consolas, monospace">TURBO</text>
     </g>
 
     <!-- CAJA DE CAMBIOS -->
     <rect x="552" y="157" width="86" height="36" rx="6" fill="#121826" stroke="#94a3b8" stroke-width="1.8" />
-    <text x="598" y="151" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="700" font-family="Consolas, monospace">CAJA DE CAMBIOS</text>
+    <text x="595" y="147" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-weight="700" font-family="Oxanium, Consolas, monospace">{t['pu_gearbox']}</text>
     <line x1="554" y1="171" x2="650" y2="171" stroke="#e10600" stroke-width="3" class="flow-ice" />
     <line x1="554" y1="181" x2="650" y2="181" stroke-width="3" class="flow-elec" />
 
     <!-- MGU-K -->
-    <rect x="444" y="241" width="90" height="38" rx="8" fill="#0d1522" stroke="#00e676" stroke-width="2" filter="url(#glowGreen)" />
+    <rect x="444" y="241" width="90" height="38" rx="8" fill="#0d1522" class="mguk-stroke" stroke-width="2" />
     <g class="pu-spin-fast">
-      <circle cx="466" cy="260" r="11" fill="none" stroke="#00e676" stroke-width="2.2" stroke-dasharray="6 4" />
-      <line x1="466" y1="251" x2="466" y2="269" stroke="#00e676" stroke-width="1.8" />
-      <line x1="457" y1="260" x2="475" y2="260" stroke="#00e676" stroke-width="1.8" />
-      <circle cx="466" cy="260" r="3" fill="#00e676" />
+      <circle cx="466" cy="260" r="11" fill="none" class="mguk-stroke" stroke-width="2.2" stroke-dasharray="6 4" />
+      <line x1="466" y1="251" x2="466" y2="269" class="mguk-stroke" stroke-width="1.8" />
+      <line x1="457" y1="260" x2="475" y2="260" class="mguk-stroke" stroke-width="1.8" />
+      <circle cx="466" cy="260" r="3" class="mguk-fill" />
     </g>
-    <text x="506" y="264" text-anchor="middle" fill="#00e676" font-size="12" font-weight="700" font-family="Consolas, monospace">MGU-K</text>
-    <text id="mgukLbl" x="489" y="295" text-anchor="middle" fill="#00e676" font-size="11.5" font-weight="700" font-family="Consolas, monospace">0 kW</text>
+    <text x="506" y="264" text-anchor="middle" class="mguk-fill" font-size="12" font-weight="700" font-family="Oxanium, Consolas, monospace">MGU-K</text>
+    <text id="mgukLbl" x="489" y="295" text-anchor="middle" class="mguk-fill" font-size="11.5" font-weight="700" font-family="Oxanium, Consolas, monospace">0 kW</text>
     <path d="M 534 260 L 574 260 L 574 183" fill="none" stroke-width="3.4" class="flow-elec" filter="url(#glowGreen)" />
 
     <!-- DIFERENCIAL TRASERO -->
     <circle cx="658" cy="175" r="11" fill="#161e2e" stroke="#f1f5f9" stroke-width="2.2" />
-    <circle cx="658" cy="175" r="4" fill="#00e676" />
-  </svg>
+    <circle cx="658" cy="175" r="4" class="mguk-fill" />
+      </svg>
+    </div>
 
-  <div id="lapStrip" class="lap-strip" title="Perfil energético de la vuelta (Verde: Despliegue, Azul: Frenada, Ámbar: Super-Clipping, Gris: Solo ICE)"></div>
-
-  <div class="controls">
-    <button id="playBtn" class="btn">⏸ Pausa</button>
-    <input id="scrubber" type="range" min="0" max="1" value="0" />
-    <button class="btn-sec" data-speed="1">1x (Real)</button>
-    <button class="btn-sec active" data-speed="2">2x</button>
-    <button class="btn-sec" data-speed="4">4x</button>
+    <div id="mapPanel" class="map-panel" style="display:none;">
+      <div class="map-head">
+        <span>{t['pu_map_head']}</span>
+        <div class="map-legend">
+          <span><span class="dot" style="background:#00e676;"></span>{t['pu_leg_dep']}</span>
+          <span><span class="dot" style="background:#38bdf8;"></span>{t['pu_leg_brk']}</span>
+          <span><span class="dot" style="background:#f59e0b;"></span>{t['pu_leg_clip']}</span>
+          <span><span class="dot" style="background:#64748b;"></span>{t['pu_leg_ice']}</span>
+        </div>
+      </div>
+      <svg id="trackSvg" viewBox="0 0 520 400" style="width:100%; height:auto; max-height:330px; display:block; margin:auto;" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
   </div>
 
-  <div id="mapPanel" class="map-panel" style="display:none;">
-    <div class="map-head">
-      <span>MAPA DEL CIRCUITO EN VIVO · CLIC EN CUALQUIER PUNTO PARA SALTAR</span>
-      <div class="map-legend">
-        <span><span class="dot" style="background:#00e676;"></span>Despliegue</span>
-        <span><span class="dot" style="background:#38bdf8;"></span>Frenada</span>
-        <span><span class="dot" style="background:#f59e0b;"></span>Super-Clipping</span>
-        <span><span class="dot" style="background:#64748b;"></span>Solo ICE</span>
-      </div>
-    </div>
-    <svg id="trackSvg" viewBox="0 0 820 400" style="width:100%; height:auto; max-height:400px; display:block; margin:0 auto;" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="lapStrip" class="lap-strip" title="{t['pu_strip_title']}"></div>
+
+  <div class="controls">
+    <button id="playBtn" class="btn">{t['pu_pause']}</button>
+    <input id="scrubber" type="range" min="0" max="1" value="0" />
   </div>
 </div>
 
 <script>
   const DATA = {payload};
+  const TXT = {i18n_js};
   const N = DATA.dist.length;
   const svg = document.getElementById("puSvg");
   const pill = document.getElementById("modePill");
@@ -648,14 +744,14 @@ def build_pu_animation_html(
   let carHalo = null;
   const sectorPts = [];
   if (DATA.tx && DATA.tx.length >= 10) {{
-    mapPanel.style.display = "block";
+    mapPanel.style.display = "flex";
     const M = DATA.tx.length;
     const xMin = Math.min(...DATA.tx), xMax = Math.max(...DATA.tx);
     const yMin = Math.min(...DATA.ty), yMax = Math.max(...DATA.ty);
     const dx = Math.max(xMax - xMin, 0.01);
     const dy = Math.max(yMax - yMin, 0.01);
-    const padX = 28, padY = 20;
-    const W = 820 - 2 * padX, H = 400 - 2 * padY;
+    const padX = 34, padY = 24;
+    const W = 520 - 2 * padX, H = 400 - 2 * padY;
     const scale = Math.min(W / dx, H / dy);
     const offX = padX + (W - dx * scale) / 2;
     const offY = padY + (H - dy * scale) / 2;
@@ -712,6 +808,16 @@ def build_pu_animation_html(
     sf.setAttribute("stroke", "#0b0f17");
     sf.setAttribute("stroke-width", "2");
     trackSvg.appendChild(sf);
+
+    const sfLbl = document.createElementNS(ns, "text");
+    sfLbl.setAttribute("x", (sx + 11).toFixed(1));
+    sfLbl.setAttribute("y", (sy + 4).toFixed(1));
+    sfLbl.setAttribute("fill", "#e2e8f0");
+    sfLbl.setAttribute("font-size", "11");
+    sfLbl.setAttribute("font-weight", "700");
+    sfLbl.setAttribute("font-family", "Oxanium, Consolas, monospace");
+    sfLbl.textContent = TXT.finish;
+    trackSvg.appendChild(sfLbl);
 
     // Halo y punto del coche en vivo
     carHalo = document.createElementNS(ns, "circle");
@@ -774,20 +880,20 @@ def build_pu_animation_html(
     if (brk && p < -5) {{
       svg.classList.add("braking");
       pill.classList.add("braking");
-      pill.textContent = "● FRENADA REGENERATIVA · " + p.toFixed(0) + " kW";
+      pill.textContent = TXT.mode_brk + p.toFixed(0) + " kW";
       valKw.style.color = "#38bdf8";
     }} else if (p < -5) {{
       svg.classList.add("clipping");
       pill.classList.add("clipping");
-      pill.textContent = "● SUPER-CLIPPING EN RECTA · " + p.toFixed(0) + " kW";
+      pill.textContent = TXT.mode_clip + p.toFixed(0) + " kW";
       valKw.style.color = "#f59e0b";
     }} else if (p > 10) {{
-      pill.textContent = "● DESPLIEGUE ELÉCTRICO · ICE + MGU-K (+" + p.toFixed(0) + " kW)";
+      pill.textContent = TXT.mode_dep + p.toFixed(0) + " kW)";
       valKw.style.color = "#00e676";
     }} else {{
       svg.classList.add("ice-only");
       pill.classList.add("ice-only");
-      pill.textContent = "● SOLO ICE / CRUCERO · 0 kW";
+      pill.textContent = TXT.mode_ice;
       valKw.style.color = "#94a3b8";
     }}
   }}
@@ -809,7 +915,7 @@ def build_pu_animation_html(
 
   playBtn.addEventListener("click", () => {{
     playing = !playing;
-    playBtn.textContent = playing ? "⏸ Pausa" : "▶ Play";
+    playBtn.textContent = playing ? TXT.pause : TXT.play;
     if (playing) scheduleNext();
     else if (timer) clearTimeout(timer);
   }});
