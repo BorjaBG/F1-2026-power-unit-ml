@@ -1,194 +1,235 @@
-# F1 2026 Power Unit ML — Optimización de Mapas Motor (*Circuit-Agnostic*)
+[English](README.md) | [Español](README.es.md)
+
+# F1 2026 Power Unit ML — Circuit-Agnostic Engine Map Optimization
 
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
-![LightGBM](https://img.shields.io/badge/LightGBM-PIML_Causal-2ECC71)
-![RL](https://img.shields.io/badge/RL-SAC_%2F_PPO_Stable--Baselines3-FF6F00)
+![LightGBM](https://img.shields.io/badge/LightGBM-Causal_PIML-2ECC71)
+![RL](https://img.shields.io/badge/RL-Continuous_SAC_Zero--Shot-FF6F00)
 ![FastF1](https://img.shields.io/badge/Data-FastF1_2026_Telemetry-E10600)
-[![Presentación](https://img.shields.io/badge/Presentaci%C3%B3n-GitHub_Pages-0A0D12?logo=githubpages&logoColor=white)](https://borjabg.github.io/F1-2026-power-unit-ml/)
-[![Simulador en vivo](https://img.shields.io/badge/Simulador_en_vivo-Streamlit-E10600?logo=streamlit&logoColor=white)](https://f1-2026-pu-ml.streamlit.app/)
+[![Presentation](https://img.shields.io/badge/Presentation-GitHub_Pages-0A0D12?logo=githubpages&logoColor=white)](https://borjabg.github.io/F1-2026-power-unit-ml/)
+[![Live Simulator](https://img.shields.io/badge/Live_Simulator-Streamlit-E10600?logo=streamlit&logoColor=white)](https://f1-2026-pu-ml.streamlit.app/?lang=en)
 
-Sistema *end-to-end* de Machine Learning y Aprendizaje por Refuerzo para analizar, modelar y optimizar la **gestión energética de las Unidades de Potencia de Fórmula 1 bajo el reglamento técnico FIA 2026** sobre los **23 Grandes Premios del calendario**.
+End-to-end Machine Learning and Reinforcement Learning system designed to analyze, model, and optimize **Formula 1 Power Unit energy management under the FIA 2026 technical regulations** across all **23 Grands Prix of the calendar**.
 
-> **Autor:** Borja (`BorjaBG`) · Proyecto Individual de Machine Learning (Bootcamp Data Science).  
-> **Presentación interactiva:** [Ver presentación en GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)  
-> **Simulador interactivo en vivo:** [Abrir Simulador Pit-Wall en Streamlit](https://f1-2026-pu-ml.streamlit.app/)
-
----
-
-## Problema y Contexto FIA 2026
-
-En la F1 de 2026 desaparece el **MGU-H** y la potencia se reparte de forma casi equilibrada entre el motor térmico (**ICE ~400 kW**) y el motor eléctrico (**MGU-K hasta 350 kW**), con una batería útil de **4.0 MJ**, límites de recuperación por circuito (**8.5 MJ / 7.0 MJ** por vuelta, topes urbanos de **250 kW** *Rev1*), peso mínimo de **768 kg + combustible** y una curva estricta de recorte eléctrico (*derating*) a partir de **290 km/h** (extendida hasta **337–355 km/h** en modo *Override*).
-
-El objetivo es construir un **pipeline *circuit-agnostic*** capaz de:
-1. **Descubrir** sin etiquetas los modos físicos de operación de la PU a partir de telemetría real (`FastF1`).
-2. **Predecir** el tiempo de cada micro-sector de `50 m` en circuitos jamás vistos mediante un **Gemelo Digital *Physics-Informed* (PIML) 100 % causal**.
-3. **Optimizar** la estrategia de despliegue y regeneración eléctrica en una **carrera completa de 50 vueltas** con **PPO**, generando **ECU Lookup Tables 2D** y **mapas de calor de potencia (`kW`) sobre el trazado `(X, Y)`**.
+> **Author:** Borja (`BorjaBG`) · Individual Machine Learning Project (Data Science Bootcamp), later evolved into a production interactive simulator.  
+> **Live Pit-Wall Simulator (EN/ES):** [Open Simulator on Streamlit](https://f1-2026-pu-ml.streamlit.app/?lang=en)  
+> **Interactive Presentation (academic defense):** [View Slides on GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)
 
 ---
 
-## Arquitectura del Sistema (3 Fases)
+## The Problem: Why FIA 2026 Changes Energy Management
 
-```
-Telemetría FastF1 2026 (22 GP · 520,715 micro-sectores de 50 m · geometría X, Y, Z)
-        │
-        ├──► Fase 1 · No Supervisado (PCA 6 PCs + KMeans k=6)
-        │    Descubrimiento de los 6 regímenes físicos de la PU (Silhouette Test = 0.4793)
-        │
-        ├──► Fase 2 · Gemelo Digital PIML 100 % Causal (LightGBM + Forma A)
-        │    Predice residuo físico (t_sector − 50/v_prev) sin variables endógenas
-        │    MAE vuelta media en 22 GP = 0.99 % · Losail R22 zero-shot = 1.99 %
-        │
-        └──► Fase 3 · Optimización RL (MultiLapCircuit2026Env 50v + PPO)
-             Reglas FIA 2026 completas + masa variable + brake-by-wire + IC 95 % (200 sims)
-             Entregables: ECU Lookup Tables 2D + Mapas de calor kW sobre (X, Y)
+Under the **FIA 2026** technical regulations, Formula 1 introduces its biggest powertrain shift in over a decade:
+
+- **No more MGU-H:** exhaust thermal energy recovery is removed, leaving the **MGU-K** as the sole electrical harvesting unit under braking and *super-clipping*.
+- **Near 50/50 power split:** the internal combustion engine (**ICE ~400 kW**) works alongside an electric motor nearly tripled in output to **350 kW**, fed by a usable battery of just **4.0 MJ**.
+- **Strict per-circuit energy rules:** lap harvesting caps (**8.5 MJ** on high-recovery circuits and **7.0 MJ** on fast tracks such as Monza or Silverstone), urban **250 kW** *Rev1* caps (Monaco and Singapore), variable car mass (**768 kg + 100 kg fuel**), and a mandatory **electric derating ramp** from **290 km/h** down to `0 kW` at **345 km/h**.
+
+Deploying electric power aggressively drains the battery mid-lap (causing an abrupt `350 kW` power drop on full-throttle straights), whereas overly conservative harvesting costs several seconds per lap. This project tackles that sequential control problem with a **circuit-agnostic pipeline** capable of generalizing to unseen tracks.
+
+---
+
+## End-to-End Pipeline Architecture
+
+The system transforms real **FastF1 2026** telemetry (`23` Grands Prix, `545,768` micro-sectors of `50 m`) into optimized lap-by-lap engine maps without relying on circuit IDs:
+
+```mermaid
+flowchart LR
+    A["FastF1 2026 Telemetry\n(23 GPs · 545,768 50 m sectors)"] --> B["ETL & 3D Geometry (X, Y, Z)\ncurvature, curvature +150 m,\nslope, global track context"]
+    B --> C["Stage 1 · Unsupervised\nPCA (6 PCs) + K-Means (k=6)\n6 physical PU regimes"]
+    B --> D["Stage 2 · PIML Digital Twin\n100 % Causal LightGBM\nResidual: t_sector - 50/v_prev"]
+    D --> E["Stage 3 · FIA 2026 RL Env\nMGU-K physics + SoC 0..4 MJ\n+ Fuel 100->0 kg + Derating"]
+    E --> F["Optimal RL Control\nv1: Discrete PPO (50 laps)\nv2/v3: Continuous Zero-Shot SAC"]
+    F --> G["Deliverables\n2D ECU LUTs · (X,Y) Heatmaps\nLive Pit-Wall Web Simulator"]
 ```
 
+### How each stage works under the hood
+
+1. **Universal track geometry instead of sector indices (why it is circuit-agnostic):**  
+   Using a raw `micro_sector` index (`0..118`) ties a model to a single circuit. Here it is replaced by **physical geometry derived directly from GPS `(X, Y, Z)` coordinates**: local curvature, `+150 m` lookahead curvature, longitudinal slope, relative lap distance, and two global track descriptors (straight-line ratio and mean curvature). This lets the model interpret any unseen corner or straight.
+2. **Stage 1 — Label-free physical mode discovery (`PCA + K-Means`):**  
+   Fit strictly on the **7 training circuits** (`Train Silhouette = 0.4681`, `Unseen Test = 0.4793`), it discovers the **6 physical Power Unit regimes**: *Slow corner*, *Full deployment (< 290 km/h)*, *Derating straight*, *Race Override*, *Regenerative braking*, and *True super-clipping*.
+3. **Stage 2 — 100 % Causal Physics-Informed ML (PIML) Digital Twin (`LightGBM`):**  
+   Instead of predicting sector time from scratch (where tree models struggle to extrapolate the $50 / v$ hyperbola into slow corners like Monaco), the model predicts only the **physical residual** $\Delta t = t_{\text{real}} - 50 / v_{\text{prev}}$ using strictly causal pre-sector features (zero data leakage: no current speed or clustering labels).
+4. **Stage 3 — Sequential optimization via Reinforcement Learning (RL):**  
+   The PIML Digital Twin powers a custom `Gymnasium` environment modeling longitudinal kinematics ($\Delta a = \Delta P / (m \cdot v)$), *brake-by-wire*, FIA `290–345 km/h` derating, fuel mass burn, and battery constraints (`0..4 MJ`, per-lap harvest cap, and finish-line sustainability).
+
 ---
 
-## Resultados Clave (Validación en los 22 GP de 2026)
+## Part I — Original Project (Academic Milestone · Data Science Bootcamp)
 
-El modelo se entrena **únicamente con 7 circuitos en seco** (`Monza, Spa, Barcelona, Suzuka, Canadá, Hungría, Singapur` — `173,533` tramos) y se evalúa en **3 circuitos Test jamás vistos** (`Bakú, Silverstone, Mónaco` — `61,985` tramos), en **Losail R22 (*zero-shot*)** y en el resto de los **22 GP del calendario**.
+This first part covers the core project developed, documented in [src/memoria.ipynb](src/memoria.ipynb), and defended on **December 12, 2026** (with interactive slides on [GitHub Pages](https://borjabg.github.io/F1-2026-power-unit-ml/)).
 
-### Resumen Global (Run v2 — PIML 100 % causal + Forma A + `0.35 / 7.0`)
+### Experimental design & anti-leakage validation
+- **Speed-stratified circuit split:** trained strictly on **7 dry circuits** (`Monza, Spa, Barcelona, Suzuka, Canada, Hungary, Singapore` — `173,533` micro-sectors) and evaluated blind on **3 unseen Test tracks** (`Baku` High, `Silverstone` Medium, `Monaco` Low — `61,985` micro-sectors), plus **Losail R22 (zero-shot)** and the rest of the 2026 calendar.
+- **Anti-leakage ablation:** removing all endogenous variables (`cluster`, `real_clipping`, `real_override`) kept test accuracy virtually unchanged (`R² = 0.7837` causal vs. `0.7839` with endogenous features), proving the Digital Twin learns physical dynamics rather than statistical shortcuts.
+- **RL v1 baseline (`MultiLapCircuit2026Env` + `PPO`):** per-circuit agents trained over fixed **50-lap races** with discrete actions `Discrete(3)` (*Save/Clip*, *Balanced*, *Attack*), flat `-350 kW` regen braking, and 95 % confidence intervals across 200 stochastic race simulations.
 
-| Métrica | Resultado | Detalle |
+### Original milestone results (`Run v2` — 100 % Causal PIML + 50-Lap PPO)
+
+| Metric | Result | Details |
 | --- | :---: | --- |
-| **Clustering Fase 1 (`PCA + KMeans k=6`)** | `Silhouette 0.4793` | `94.8 %` varianza en 6 PCs · fit solo en 7 Train (`0.4681`) |
-| **Gemelo PIML Causal (3 circuitos Test)** | `R² = 0.7837` | Ablación anti-*leakage*: `0.7837` causal vs `0.7839` con endógenas |
-| **MAE de vuelta completa (22 GP)** | **`0.99 %`** | Bakú `1.74 %` · Silverstone `0.77 %` · Mónaco `1.92 %` · Losail *zero-shot* `1.99 %` |
-| **Correlación vuelta entera pura (`50/t_step`)** | **`corr_v = 0.973`** | **`corr_p = 0.870`** en potencia neta aparente ($m \cdot v \cdot a_x$) sobre 22 GP |
-| **Ganancia PPO vs *Eco* (50 vueltas)** | **`-3.90 s/vuelta`** | Mejora en **22/22 circuitos** (~`-195 s` en carrera) |
-| **Sostenibilidad de batería (`0` tramos secos)** | **`20 / 22 GP`** | Solo Silverstone (`22`) y Losail (`26`) vs `>1,300` en *Equilibrado* |
+| **Stage 1 Clustering (`PCA + KMeans k=6`)** | `Silhouette 0.4793` | `94.8 %` variance in 6 PCs · fit strictly on 7 Train tracks (`0.4681`) |
+| **Causal PIML Twin (3 unseen Test tracks)** | `R² = 0.7837` | Mean full-lap MAE across 22 GPs: **`0.99 %`** (Losail zero-shot: `1.99 %`) |
+| **Pure Full-Lap Correlation (`50 / t_step`)** | **`corr_v = 0.973`** | **`corr_p = 0.870`** on apparent net power ($m \cdot v \cdot a_x$) across 22 GPs |
+| **PPO Gain vs. *Eco* (50 laps)** | **`-3.90 s/lap`** | Improvement on **22 / 22 circuits** (~`-195 s` over race distance) |
+| **Battery Sustainability (`0` depleted steps)** | **`20 / 22 GPs`** | Compared to `> 1,300` depleted steps in the *Balanced* baseline |
 
-![Resumen global 22 GP — Run v2](resources/img/overview_v2.png)
+![Global 22 GP Summary — Run v2](resources/img/overview_v2.png)
 
-### Destacados por Circuito (Validación vs `LapTime` oficial de carrera)
+### Circuit highlights (validation vs. official 2026 race `LapTime`)
 
-| Circuito (Rol) | MAE vuelta PIML | PPO medio (50v) | Desv. vs Real med. | `corr_v` (pura) | `corr_p` (pura) | Sin bat. PPO |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Bakú — R15** (*Test no visto*) | `1.74 %` | `103.91 s` | `-4.48 %` (`-1.27 %` vs p10) | `0.989` | `0.881` | `0` |
-| **Silverstone — R09** (*Test no visto*) | `0.77 %` | `95.60 s` | `+0.33 %` | `0.981` | `0.909` | `22` |
-| **Mónaco — R06** (*Test no visto · 250 kW*) | `1.92 %` | `76.04 s` | `-4.78 %` (`-1.14 %` vs p10) | `0.977` | `0.869` | `0` |
-| **Monza — R13** (*Train · 7.0 MJ*) | `0.55 %` | `86.73 s` | **`+0.22 %`** | `0.988` | `0.912` | `0` |
-| **Spa — R10** (*Train*) | `0.44 %` | `111.44 s` | **`-0.20 %`** | `0.992` | `0.919` | `0` |
-| **Las Vegas — R21** (*Nuevo*) | `0.64 %` | `98.43 s` | **`+0.11 %`** | `0.985` | `0.758` | `0` |
-| **Losail — R22** (*Zero-shot*) | `1.92 %` | `90.67 s` | `+1.95 %` | `0.977` | `0.917` | `26` |
+| Circuit (Role) | PIML Lap MAE | PPO Avg (50 laps) | Dev. vs. Real Median | `corr_v` (pure) | `corr_p` (pure) |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| **Baku — R15** (*Unseen Test*) | `1.74 %` | `103.91 s` | `-4.48 %` (`-1.27 %` vs. p10) | `0.989` | `0.881` |
+| **Silverstone — R09** (*Unseen Test*) | `0.77 %` | `95.60 s` | `+0.33 %` | `0.981` | `0.909` |
+| **Monaco — R06** (*Unseen Test · 250 kW*) | `1.92 %` | `76.04 s` | `-4.78 %` (`-1.14 %` vs. p10) | `0.977` | `0.869` |
+| **Monza — R13** (*Train · 7.0 MJ*) | `0.55 %` | `86.73 s` | **`+0.22 %`** | `0.988` | `0.912` |
+| **Spa — R10** (*Train*) | `0.44 %` | `111.44 s` | **`-0.20 %`** | `0.992` | `0.919` |
+| **Las Vegas — R21** (*New*) | `0.64 %` | `98.43 s` | **`+0.11 %`** | `0.985` | `0.758` |
+| **Losail — R22** (*Zero-Shot*) | `1.92 %` | `90.67 s` | `+1.95 %` | `0.977` | `0.917` |
 
----
+### Engineering visualizations (per-circuit deliverables)
 
-## Visualizaciones de Ingeniería
+**1. 2D ECU Lookup Table, race SoC evolution & `(X, Y)` power heatmap — Baku (Unseen Test):**
+![Baku 3-panel summary](resources/img/round_15_panels_v2.png)
 
-### 1. Entregable por Circuito: ECU Lookup Table 2D, SoC (50 vueltas) y Mapa de Calor `(X, Y)` — Bakú (Test no visto)
-![Bakú 3 paneles](resources/img/round_15_panels_v2.png)
+**2. Full-lap physical validation — Apparent net power ($m \cdot v \cdot a_x$) & speed profile (Real vs. RL):**
 
-### 2. Validación de Vuelta Completa: Potencia Neta Aparente ($m \cdot v \cdot a_x$) y Perfil de Velocidad REAL vs PPO
-**Bakú (Test jamás visto — `corr_v = 0.989`, `corr_p = 0.881`):**
-![Bakú vuelta entera real vs PPO](resources/img/round_15_lap_v2.png)
+*Baku (Unseen Test — `corr_v = 0.989`, `corr_p = 0.881`):*
+![Baku full lap real vs RL](resources/img/round_15_lap_v2.png)
 
-**Monza (`+0.22 %` vs mediana real — `corr_v = 0.988`, `corr_p = 0.912`):**
-![Monza vuelta entera real vs PPO](resources/img/round_13_lap_v2.png)
+*Monza (`+0.22 %` vs. real median — `corr_v = 0.988`, `corr_p = 0.912`):*
+![Monza full lap real vs RL](resources/img/round_13_lap_v2.png)
 
 ---
 
-## Estructura del Repositorio
+## Part II — Production Evolution & Post-Defense Upgrades (Portfolio)
+
+After the academic defense, the system was upgraded to address the limitations of v1 and ship as a real-time interactive simulator:
+
+```mermaid
+flowchart LR
+    V1["v1 · Academic Milestone\nDiscrete PPO (3 actions)\n22 specialist models\nFixed 50 laps"] --> V2["v2 · Continuous & Zero-Shot\nContinuous SAC Box(-1, 1) + Trail Braking\nSingle generalist (7 Train -> 16 Zero-Shot)\nPure NumPy actor (257 KB)"]
+    V2 --> V3["v3 · Production & Pit-Wall App\nOfficial FIA race laps (~305 km)\nDynamic fuel burn (100 / race_laps kg/lap)\nBilingual EN/ES Web App + ICE What-if"]
+```
+
+### 1. Continuous control (`SAC / TD3 / PPO`) & proportional regenerative braking (*trail braking*)
+Instead of 3 coarse action steps (`Save / 50 % / 100 %`) with flat `-350 kW` braking regen, the environment was extended to a continuous **`Box([-1, 1])`** action space with smooth MGU-K modulation and **proportional regenerative braking** scaled to actual corner braking intensity. In the controlled benchmark (`experiment_continuous_rl.ipynb`), **SAC** outperformed TD3 and continuous PPO on pace, battery stability, and power delivery smoothness (`|Δp|`).
+
+### 2. From 22 specialists to 1 generalist Zero-Shot SAC agent (`257 KB`)
+To eliminate per-circuit retraining, `MultiCircuit2026Env` was built around **15 track-agnostic observations**: physical state + **anticipatory lookahead** (`curvature at +150 m`, `+400 m`, and distance to the next braking zone) + **FIA regulatory context** (`MJ/lap` and `kW`).
+- Trained **exclusively on the same 7 `TRAIN_ROUNDS` circuits** (`100,000` steps), it generalizes **zero-shot to the remaining 16 Grands Prix** (including new 2026 circuits such as Madrid R14 and Abu Dhabi R23).
+- Across the 4 official zero-shot circuits (`Monaco, Silverstone, Baku, Qatar`), the single generalist beat per-circuit specialist agents by **`-0.059 s/lap`** on average with **`0` battery depletions**.
+- Policy weights were exported to a **pure NumPy actor (`sac_multicircuit_2026_actor.npz`, `257 KB`)**, removing PyTorch from the web deployment footprint.
+
+### 3. Official FIA race distances (~305 km) & dynamic fuel burn
+The 23-GP catalog was extended with **official FIA race lap counts** (from `44` laps at Spa to `78` at Monaco) and dynamic fuel burn (`100 / race_laps kg/lap`, ranging `1.28–2.27 kg/lap`), ensuring cars cross the finish line at `0.000 kg` on full race distance while keeping realistic per-lap burn during short stints.
+
+### Quantitative 3-generation benchmark (`23 / 23` GPs)
+
+| Generation | Control & Architecture | Race Distance | Models Needed | Mean Abs. Dev. vs. Real F1 | Total Depleted Steps (23 GPs) | Circuits at 0 Depleted |
+| --- | --- | :---: | :---: | :---: | :---: | :---: |
+| **v1 (Academic)** | Discrete PPO (`Discrete(3)`), flat braking | Fixed 50 laps | 22 specialists | `2.62 %` | `48` | `20 / 22` |
+| **v2 (Generalist)** | Continuous SAC (`Box([-1, 1])`), trail braking | Fixed 50 laps | **1 (`257 KB`)** | `2.45 %` | `7` | `22 / 23` |
+| **v3 (Production)** | Continuous SAC + FIA laps + scaled fuel burn | **Official FIA** | **1 (`257 KB`)** | **`2.27 %`** | **`4` (`-91.7 %`)** | **`22 / 23`** |
+
+### 4. Live Interactive Pit-Wall Simulator on Streamlit Cloud (`EN/ES`)
+Live at [https://f1-2026-pu-ml.streamlit.app/?lang=en](https://f1-2026-pu-ml.streamlit.app/?lang=en) (Spanish default at [https://f1-2026-pu-ml.streamlit.app/](https://f1-2026-pu-ml.streamlit.app/)), featuring a responsive Pit-Wall HUD:
+- **Real-time *What-if* Lab (< 1 s):** vary circuit (`23` GPs), lap count, initial battery SoC, *trail braking*, FIA harvest cap (`5.0–9.5 MJ/lap`), max MGU-K output (`200–350 kW`), and **max ICE power (`300–500 kW`)** with zero retraining.
+- **4 focused tabs:** *Lap Telemetry* (3 synchronized panels), *Live Power Unit* (animated V6 + turbo + MGU-K + battery SVG synced side-by-side with the real 2D track map), *Race Evolution* (with strategy comparison table), and *Real F1 Validation* (speed trace + pace-colored lap time histogram).
+
+### 5. Empirical scope decisions (what was tested and intentionally excluded)
+Every candidate feature was stress-tested against real data before deciding whether it belonged in production:
+- **Dry-weather scope (23-GP FastF1 audit):** a full scan of all 23 rounds of 2026 (`R` and `Q`) found **`0` `WET` tyre laps** all season and only **`657` `INTERMEDIATE` laps** concentrated in effectively 2 tracks (`R20 São Paulo: 521`, `R16 Bahrain: 122`, `R05 Canada: 14`). Training a multi-circuit zero-shot wet model on 2 tracks would severely overfit; the dry-weather scope is intentionally preserved.
+- **Safety Car / VSC + Override tactical mode (759-race stress test):** evaluated across all 23 GPs with an empirical `2019–2024` SC/VSC risk matrix inherited from [BorjaBG/F1Strategist](https://github.com/BorjaBG/F1Strategist). The production generalist SAC already handled `95.7 %` of Monte Carlo SC races with `0` depleted steps zero-shot, whereas a dedicated 16-dim retrain added `< 0.01 %` full-race time impact while degrading clean-air pace (`+0.048 s/lap`) and causing depletions in Baku. Deliberately excluded to avoid over-engineering.
+- **Automatic quality fallback (`R -> Q`):** rounds with degraded race telemetry (e.g., R11 Hungary) automatically fall back to Qualifying (`Q`).
+
+---
+
+## Repository Structure
 
 ```text
 F1-2026-power-unit-ml/
 ├── .streamlit/
-│   └── config.toml                   # Tema oscuro oficial Pit-Wall F1 2026
-├── app.py                            # App web interactiva Streamlit (23 GP, What-if, animación PU)
+│   └── config.toml                       # Pit-Wall dark theme configuration
+├── app.py                                # Interactive Streamlit Pit-Wall simulator (EN/ES)
+├── presentacion/                         # Interactive HTML/SVG presentation (GitHub Pages)
 ├── src/
 │   ├── data/
-│   │   ├── train.csv                 # 7 circuitos Train (173,533 micro-sectores)
-│   │   ├── test.csv                  # 3 circuitos Test jamás vistos (61,985 micro-sectores)
-│   │   └── circuit_maps_2026.json    # Coordenadas (X, Y) reales de los 23 circuitos (73 KB)
+│   │   ├── train.csv                     # 7 Train circuits (173,533 micro-sectors)
+│   │   ├── test.csv                      # 3 unseen Test circuits (61,985 micro-sectors)
+│   │   └── circuit_maps_2026.json        # Real normalized (X, Y) coordinates for 23 GPs (73 KB)
 │   ├── model/
-│   │   ├── production/
-│   │   │   ├── lgbm_surrogate_piml.joblib        # Modelo oficial PIML 100 % causal
-│   │   │   ├── cluster_pipeline_mc.joblib        # Pipeline oficial Fase 1 (PCA + KMeans)
-│   │   │   ├── sac_multicircuit_2026_actor.npz   # Actor SAC generalista en NumPy puro (257 KB)
-│   │   │   └── sac_multicircuit_2026.zip         # Agente SAC generalista completo (SB3)
-│   │   └── ...                                   # Modelos de iteraciones previas
+│   │   └── production/
+│   │       ├── lgbm_surrogate_piml.joblib        # Official 100 % causal PIML Digital Twin
+│   │       ├── cluster_pipeline_mc.joblib        # Official Stage 1 pipeline (PCA + KMeans)
+│   │       ├── sac_multicircuit_2026_actor.npz   # Pure NumPy generalist SAC actor (257 KB)
+│   │       └── sac_multicircuit_2026.zip         # Full SB3 generalist SAC checkpoint
 │   ├── notebooks/
-│   │   ├── final.ipynb                      # Pipeline completo Multi-Circuito (Fases 1, 2 y 3)
-│   │   ├── predict_circuit.ipynb            # Simulador interactivo para cualquiera de los 23 GP
-│   │   ├── experiment_continuous_rl.ipynb   # Experimento RL continuo (SAC/TD3/PPO + trail braking)
-│   │   ├── experiment_multicircuit_rl.ipynb # Experimento agente SAC generalista (7 Train -> 16 Zero-Shot)
-│   │   └── archive/                         # Iteraciones históricas / PoC iniciales (part 1..4)
+│   │   ├── final.ipynb                           # End-to-end Multi-Circuit pipeline (Stages 1–3)
+│   │   ├── predict_circuit.ipynb                 # Interactive 23-GP simulator & validation
+│   │   ├── experiment_continuous_rl.ipynb        # Continuous RL benchmark (SAC/TD3/PPO + trail braking)
+│   │   ├── experiment_multicircuit_rl.ipynb      # Generalist SAC training (7 Train -> 16 Zero-Shot)
+│   │   ├── experiment_race_laps.ipynb            # Official FIA race laps & v1/v2/v3 benchmark
+│   │   └── archive/                              # Early PoC iterations (Monza & parts 1–4)
 │   ├── utils/
-│   │   ├── geometry.py                      # Curva FIA derating, geometría (X,Y,Z) y Forma A
-│   │   ├── surrogate.py                     # Carga y evaluación del gemelo digital PIML
-│   │   ├── rl_env.py                        # Entorno MultiLapCircuit2026Env (discreto/continuo) + CI 95 %
-│   │   ├── multicircuit_rl.py               # Entorno multi-circuito (15 obs con lookahead) + NumpySACActor
-│   │   └── pu_widget.py                     # Reproductor SVG animado del monoplaza + mapa 2D en vivo
-│   ├── config.py                            # Catálogo 23 GP, constantes FIA 2026 e hiperparámetros RL
-│   ├── main.py                              # Script CLI (SAC continuo por defecto, TD3, PPO)
-│   └── memoria.ipynb                        # Memoria técnica del proyecto (6 secciones)
+│   │   ├── geometry.py                   # FIA derating curve, 3D geometry (X,Y,Z) & global context
+│   │   ├── surrogate.py                  # Fast PyArrow circuit loader, PIML lookup & evaluation
+│   │   ├── rl_env.py                     # MultiLapCircuit2026Env, unified eval_policy & 95 % CI
+│   │   ├── multicircuit_rl.py            # MultiCircuit2026Env (15 obs + ICE What-if) & NumpySACActor
+│   │   ├── pu_widget.py                  # Live animated 2026 Power Unit SVG + 2D circuit map
+│   │   └── i18n.py                       # Bilingual EN/ES localization dictionary (133 keys)
+│   ├── config.py                         # 23-GP catalog (with FIA race laps) & RL hyperparameters
+│   ├── main.py                           # CLI entrypoint (SAC default, TD3, PPO, --laps flag)
+│   └── memoria.ipynb                     # Technical project report (6 sections)
 ├── resources/
-│   └── img/                          # Figuras de alta resolución para README y presentación
-├── requirements.txt                  # Dependencias de producción / Streamlit Cloud (sin PyTorch)
-├── requirements-dev.txt              # Dependencias de entrenamiento RL, notebooks y FastF1
+│   └── img/                              # High-resolution figures for README & presentation
+├── requirements.txt                      # Production / Streamlit Cloud dependencies (no PyTorch)
+├── requirements-dev.txt                  # RL training, Jupyter notebooks & FastF1 dependencies
 ├── .env.example
-└── README.md
+├── README.md                             # English documentation
+└── README.es.md                          # Spanish documentation
 ```
 
 ---
 
-## Instalación y Uso
+## Installation & Usage
 
-### 1. Instalar dependencias
+### 1. Install dependencies
+For the web simulator and inference only (lightweight, no PyTorch):
 ```bash
 pip install -r requirements.txt
 ```
+For full RL training, CLI experiments, and Jupyter notebooks:
+```bash
+pip install -r requirements-dev.txt
+```
 
-### 2. Descargar el dataset completo de los 23 GP (opcional, sin F1TV)
-El repositorio ya incluye `src/data/train.csv` y `src/data/test.csv`, lo que permite ejecutar directamente los **10 circuitos del split oficial** (`R03, R05, R06, R07, R09, R10, R11, R13, R15, R17`) sin descargar nada más ni tener cuenta de F1TV.
+### 2. Download the full 23-GP dataset (optional, no F1TV required)
+The repository already includes `src/data/train.csv` and `src/data/test.csv`, enabling immediate execution on the **10 official split circuits** without external downloads. To simulate **all 23 Grands Prix of 2026** locally without F1TV credentials, download `circuits_2026_all.parquet` (~24.2 MB, `545,768` rows) and place it in `data/processed/circuits_2026_all.parquet` (the Streamlit app downloads it automatically if missing):
 
-Para simular **cualquiera de los 23 Grandes Premios de 2026** (incluidos Losail R22, Abu Dhabi R23, Las Vegas R21, etc.) **sin necesidad de credenciales de F1TV**, descarga el archivo procesado `circuits_2026_all.parquet` (~24,2 MB, `545,768` micro-sectores) y colócalo en `data/processed/circuits_2026_all.parquet`:
-
-- **Descarga desde navegador (Google Drive):** [circuits_2026_all.parquet](https://drive.google.com/file/d/1mzleWPeq-9FHxUW_72eddNPuZYoNVRTB/view?usp=drive_link)
-- **Descarga directa desde terminal:**
+- **Browser download (Google Drive):** [circuits_2026_all.parquet](https://drive.google.com/file/d/1mzleWPeq-9FHxUW_72eddNPuZYoNVRTB/view?usp=drive_link)
+- **Terminal download:**
 ```bash
 mkdir -p data/processed
 curl -L "https://drive.google.com/uc?export=download&id=1mzleWPeq-9FHxUW_72eddNPuZYoNVRTB" -o data/processed/circuits_2026_all.parquet
 ```
 
-### 3. Ejecutar la simulación desde consola
-El script carga automáticamente `data/processed/circuits_2026_all.parquet` (con respaldo en `src/data/*.csv` si no está presente), muestra los 23 circuitos de 2026, solicita el número de ronda por consola (`1-23`), evalúa el gemelo PIML, entrena el agente RL (por defecto **SAC continuo** `Box([-1, 1])` a `60,000` pasos con **frenada regenerativa proporcional**) y guarda la gráfica de vuelta completa en `resources/img/` sin requerir FastF1 ni F1TV:
-```bash
-python -m src.main
-```
-Ejemplos con parámetros CLI (`--round`, `--algo {sac,td3,ppo_cont,ppo}`, `--timesteps`, `--flat-braking`, `--no-plot`):
-```bash
-# SAC continuo (60k pasos) + frenada proporcional en Bakú (R15)
-python -m src.main --round 15
-
-# PPO discreto original (120k pasos, -350 kW planos en frenada)
-python -m src.main --round 15 --algo ppo
-
-# SAC continuo comparando con frenada plana (-350 kW)
-python -m src.main --round 15 --algo sac --flat-braking
-```
-
-### 4. Simulador interactivo web (Streamlit)
-La aplicación web despliega un **único agente SAC generalista** (entrenado estrictamente en los mismos 7 circuitos `TRAIN_ROUNDS` del PIML y evaluado *zero-shot* en los otros 16 GP, con inferencia en NumPy puro de `257 KB`), permitiendo explorar los **23 Grandes Premios**, escenarios *What-if* reglamentarios, la animación en vivo de la Unidad de Potencia 2026 sobre el mapa real del circuito y la validación frente a F1 real:
-
-- **Versión pública online:** [https://f1-2026-pu-ml.streamlit.app/](https://f1-2026-pu-ml.streamlit.app/)
-- **Ejecución local:**
+### 3. Run the web simulator locally
 ```bash
 streamlit run app.py
 ```
 
-### 5. Notebooks interactivos
-* **`src/notebooks/final.ipynb`**: entrenamiento completo, EDA, clustering 3D interactivo (Plotly), ablación anti-*leakage*, validación *zero-shot* en Losail y mapas `(X, Y)`.
-* **`src/notebooks/predict_circuit.ipynb`**: selector de cualquiera de los 23 GP, comparativa de Tráfico 30 % + Modo *Override* y validación de vuelta completa real vs PPO.
-* **`src/notebooks/experiment_continuous_rl.ipynb`**: estudio comparativo de control continuo (`SAC` vs `TD3` vs `PPO`), frenada regenerativa proporcional (*trail braking*), sandbox de hiperparámetros y validación física contra telemetría real.
-* **`src/notebooks/experiment_multicircuit_rl.ipynb`**: entrenamiento y validación *zero-shot* del agente SAC generalista multi-circuito (15 observaciones con *lookahead* + contexto FIA).
+### 4. Run from the command line (CLI)
+```bash
+# Interactive circuit selector (1-23)
+python -m src.main
 
----
+# Continuous SAC on Baku (R15, official 51 FIA laps)
+python -m src.main --round 15
 
-## Limitaciones Honestas y Futuros Pasos
-
-* **Mejoras post-presentación ya integradas:** control continuo de potencia (`Box([-1, 1])`) mediante **SAC / TD3 / PPO continuo** y **frenada regenerativa proporcional (*trail braking*)** en `src/`; **agente SAC generalista multi-circuito** (`7 Train -> 16 Zero-Shot`, `-0.059 s/v` en media frente a especialistas en los 4 GP *zero-shot* oficiales); *fallback* automático de calidad de telemetría `R -> Q` que resuelve el outlier de R11 Hungría (`78.02 s/v`, `0` pasos agotados); y **simulador web interactivo en Streamlit Cloud** con inferencia NumPy pura (`257 KB`).
-* **Limitaciones actuales:** aire limpio sin degradación térmica de neumáticos; y amortiguación `0.7 / 0.3` de la velocidad de entrada entre micro-sectores para garantizar estabilidad numérica en 50 vueltas.
-* **Futuros pasos:** inyección estocástica de **Safety Car / VSC** y tráfico real (matriz de riesgo por circuito); modelado de condiciones de lluvia (`INTERMEDIATE/WET`); vueltas oficiales por GP (~305 km); y filtrado adaptativo de vueltas limpias con regresión **Theil-Sen + IQR**.
+# Custom algorithm (sac, td3, ppo_cont, ppo) or lap count
+python -m src.main --round 15 --algo sac --laps 51
+python -m src.main --round 15 --algo ppo --flat-braking
+```
