@@ -249,7 +249,7 @@ El proyecto integra distintas técnicas del Módulo 3 en un flujo modular y prog
     - [x] **Agente SAC generalista multi-circuito (`Gen7`) + Simulador web interactivo Streamlit Cloud (`https://f1-2026-pu-ml.streamlit.app/`)** desplegado y enlazado con GitHub Pages (20 dic 2026).
     - [x] **Vueltas oficiales FIA por GP (~305 km) + consumo dinámico de combustible (`100 / race_laps kg/v`) + snapshots de benchmark `v1/v2/v3`** (23 dic 2026).
     - [x] **Refactorización de utilidades + estandarización de docstrings (`38/38`) + auditoría empírica de alcance (SC/Override y Lluvia)** (24 dic 2026).
-    - [x] **Documentación bilingüe de portfolio (`README.md` EN + `README.es.md` ES)** con comparativa `v1/v2/v3`, enlaces bilingües al simulador y decisiones empíricas de alcance (26 dic 2026).
+    - [x] **Documentación bilingüe de portfolio (`README.md` ES principal + `README.en.md` EN)** con diagramas Mermaid, gráficas Pit-Wall oscuras, comparativa `v1/v2/v3` y decisiones empíricas de alcance (26 dic 2026).
     - [ ] Borrador de publicación de lanzamiento para LinkedIn.
 - **Reglas de interacción:**
   1. **Paso a paso y sin editar sin permiso:** Avanzar de forma incremental y validada; **no escribir ni editar archivos de código directamente salvo que el usuario lo pida explícitamente**.
