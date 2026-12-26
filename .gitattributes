@@ -1,0 +1,4 @@
+# Excluir la presentación estática y los notebooks (con gráficas base64 embebidas)
+# del cálculo de porcentajes de lenguaje en GitHub Linguist.
+presentacion/** linguist-documentation
+*.ipynb linguist-documentation
